@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"imaskop/internal/model"
 	"imaskop/internal/repository"
+
+	"github.com/google/uuid"
 )
 
 type CompanyInput struct {
@@ -211,4 +212,33 @@ func (s *Service) Vehicle(ctx context.Context, u model.User, id string) (json.Ra
 		}
 	}
 	return repository.One(ctx, s.Store.DB, "SELECT "+repository.VehicleJSON+" FROM vehicles v WHERE id=$1", id)
+}
+func (s *Service) UpdateVehicleStatus(ctx context.Context, u model.User, id string, next model.VehicleStatus) (json.RawMessage, error) {
+	if !next.IsValid() {
+		return nil, Bad("invalid_vehicle_status")
+	}
+
+	var result json.RawMessage
+	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		var cid string
+		var current model.VehicleStatus
+
+		if err := tx.QueryRowContext(ctx, "SELECT company_id, status FROM vehicles WHERE id=$1 FOR UPDATE", id).Scan(&cid, &current); err != nil {
+			return err
+		}
+
+		if err := s.companyAccess(ctx, tx, u, cid); err != nil {
+			return err
+		}
+
+		if !current.CanTransitionTo(next) {
+			return Conflict("invalid_vehicle_transition")
+		}
+
+		var err error
+		result, err = repository.One(ctx, tx, "UPDATE vehicles v SET status=$1 WHERE id=$2 RETURNING "+repository.VehicleJSON, next, id)
+		return err
+	})
+
+	return result, err
 }

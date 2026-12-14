@@ -13,11 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"imaskop/internal/model"
 	"imaskop/internal/repository"
 	"imaskop/internal/service"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type API struct {
@@ -226,6 +227,18 @@ func (a *API) Routes() http.Handler {
 		}
 		return s.VehicleLocation(r.Context(), u, r.PathValue("id"), in)
 	}))
+	mux.HandleFunc("PATCH /api/vehicles/{id}/status", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		var in struct {
+			Status model.VehicleStatus `json:"status"`
+		}
+
+		if err := body(w, r, &in); err != nil {
+			return nil, err
+		}
+
+		return s.UpdateVehicleStatus(r.Context(), u, r.PathValue("id"), in.Status)
+
+	}))
 	mux.HandleFunc("POST /api/requests", a.wrap(true, 201, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in service.RequestInput
 		if err := body(w, r, &in); err != nil {
@@ -246,6 +259,17 @@ func (a *API) Routes() http.Handler {
 		}
 		return s.Candidates(r.Context(), u, r.PathValue("id"), end)
 	}))
+	mux.HandleFunc("GET /api/requests/{id}/recommend", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		urgency := 1
+		if q := r.URL.Query().Get("urgency"); q != "" {
+			v, err := strconv.Atoi(q)
+			if err != nil {
+				return nil, service.Bad("invalid_urgency")
+			}
+			urgency = v
+		}
+		return s.RecommendVehicles(r.Context(), u, r.PathValue("id"), urgency)
+	}))
 	mux.HandleFunc("POST /api/requests/{id}/match", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in struct {
 			VehicleID uuid.UUID `json:"vehicle_id"`
@@ -263,7 +287,9 @@ func (a *API) Routes() http.Handler {
 		if err := body(w, r, &in); err != nil {
 			return nil, err
 		}
-		return s.CreateReservation(r.Context(), u, in)
+		key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+
+		return s.CreateReservation(r.Context(), u, in, key)
 	}))
 	mux.HandleFunc("GET /api/reservations", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		return s.Reservations(r.Context(), u)
@@ -287,7 +313,7 @@ func (a *API) Routes() http.Handler {
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Origin", a.Origin)
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS")
 		}
 		if r.Method == "OPTIONS" {

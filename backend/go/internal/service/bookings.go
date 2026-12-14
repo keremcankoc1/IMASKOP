@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/google/uuid"
 	"imaskop/internal/model"
 	"imaskop/internal/repository"
+
+	"github.com/google/uuid"
 )
 
 type RequestInput struct {
@@ -125,7 +126,7 @@ type ReservationInput struct {
 	EndAt     *time.Time `json:"end_at"`
 }
 
-func (s *Service) CreateReservation(ctx context.Context, u model.User, in ReservationInput) (json.RawMessage, error) {
+func (s *Service) CreateReservation(ctx context.Context, u model.User, in ReservationInput, idempotencyKey string) (json.RawMessage, error) {
 	if in.RequestID == uuid.Nil || in.VehicleID == uuid.Nil {
 		return nil, Bad("invalid_reservation")
 	}
@@ -134,6 +135,21 @@ func (s *Service) CreateReservation(ctx context.Context, u model.User, in Reserv
 		r, err := readRequest(ctx, tx, u, in.RequestID.String(), true)
 		if err != nil {
 			return err
+		}
+		if idempotencyKey != "" {
+			var cached []byte
+			err := tx.QueryRowContext(ctx,
+				"SELECT response_body FROM idempotency_keys WHERE key=$1 AND user_id=$2 AND endpoint='POST /api/reservations'",
+				idempotencyKey, u.ID,
+			).Scan(&cached)
+
+			if err == nil {
+				result = json.RawMessage(cached)
+				return nil
+			}
+			if !repository.IsMissing(err) {
+				return err
+			}
 		}
 		if r.Status != model.RequestStatusMatched || r.MatchedVehicleID == nil || *r.MatchedVehicleID != in.VehicleID {
 			return Conflict("request_must_match_vehicle")
@@ -160,7 +176,18 @@ func (s *Service) CreateReservation(ctx context.Context, u model.User, in Reserv
 			return err
 		}
 		result, err = repository.One(ctx, tx, "SELECT to_jsonb(r) FROM reservations r WHERE id=$1", rid)
-		return err
+		if err != nil {
+			return err
+		}
+		if idempotencyKey != "" {
+			if _, err = tx.ExecContext(ctx,
+				"INSERT INTO idempotency_keys(key, user_id, endpoint, response_body) VALUES($1, $2, 'POST /api/reservations', $3)",
+				idempotencyKey, u.ID, result,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return result, err
 }

@@ -230,14 +230,14 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("PATCH /api/vehicles/{id}/status", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in struct {
 			Status model.VehicleStatus `json:"status"`
+			Reason string              `json:"reason"`
 		}
 
 		if err := body(w, r, &in); err != nil {
 			return nil, err
 		}
 
-		return s.UpdateVehicleStatus(r.Context(), u, r.PathValue("id"), in.Status)
-
+		return s.UpdateVehicleStatus(r.Context(), u, r.PathValue("id"), in.Status, in.Reason)
 	}))
 	mux.HandleFunc("POST /api/requests", a.wrap(true, 201, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in service.RequestInput
@@ -302,6 +302,9 @@ func (a *API) Routes() http.Handler {
 			return s.ReservationAction(r.Context(), u, r.PathValue("id"), action)
 		}))
 	}
+	mux.HandleFunc("GET /api/audit-logs", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		return s.AuditLogs(r.Context(), u)
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")

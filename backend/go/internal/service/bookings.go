@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"imaskop/internal/model"
@@ -187,6 +188,14 @@ func (s *Service) CreateReservation(ctx context.Context, u model.User, in Reserv
 				return err
 			}
 		}
+
+		if err := recordAudit(ctx, tx, u.ID, "RESERVATION_CREATED", "RESERVATION", rid, "", map[string]any{
+			"request_id": r.ID,
+			"vehicle_id": in.VehicleID,
+		}); err != nil {
+			return err
+		}
+
 		return nil
 	})
 	return result, err
@@ -257,7 +266,14 @@ func (s *Service) ReservationAction(ctx context.Context, u model.User, id, actio
 		if action == "cancel" {
 			_, err = tx.ExecContext(ctx, "UPDATE requests SET status='CANCELLED' WHERE id=$1", reqID)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return recordAudit(ctx, tx, u.ID, "RESERVATION_"+strings.ToUpper(action), "RESERVATION", id, "", map[string]any{
+			"from":       status,
+			"action":     action,
+			"vehicle_id": vehicleID,
+		})
 	})
 	return result, err
 }

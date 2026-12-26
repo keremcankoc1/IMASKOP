@@ -213,7 +213,7 @@ func (s *Service) Vehicle(ctx context.Context, u model.User, id string) (json.Ra
 	}
 	return repository.One(ctx, s.Store.DB, "SELECT "+repository.VehicleJSON+" FROM vehicles v WHERE id=$1", id)
 }
-func (s *Service) UpdateVehicleStatus(ctx context.Context, u model.User, id string, next model.VehicleStatus) (json.RawMessage, error) {
+func (s *Service) UpdateVehicleStatus(ctx context.Context, u model.User, id string, next model.VehicleStatus, reason string) (json.RawMessage, error) {
 	if !next.IsValid() {
 		return nil, Bad("invalid_vehicle_status")
 	}
@@ -237,7 +237,13 @@ func (s *Service) UpdateVehicleStatus(ctx context.Context, u model.User, id stri
 
 		var err error
 		result, err = repository.One(ctx, tx, "UPDATE vehicles v SET status=$1 WHERE id=$2 RETURNING "+repository.VehicleJSON, next, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return recordAudit(ctx, tx, u.ID, "VEHICLE_STATUS_CHANGED", "VEHICLE", id, reason, map[string]any{
+			"from": current,
+			"to":   next,
+		})
 	})
 
 	return result, err

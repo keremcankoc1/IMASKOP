@@ -27,6 +27,7 @@ namespace afad
         private Button btnHaritadaGor = null!;
 
         private List<Arac> araclar = new();
+        private Dictionary<Guid, string> firmaAdlari = new();
         private readonly DataTable aracTablosu = new();
 
         public AfadUygulamaPenceresi() : this("")
@@ -50,6 +51,7 @@ namespace afad
         {
             aracTablosu.Columns.Add("Id", typeof(Guid));
             aracTablosu.Columns.Add("Plaka", typeof(string));
+            aracTablosu.Columns.Add("Firma", typeof(string));
             aracTablosu.Columns.Add("Araç Türü", typeof(string));
             aracTablosu.Columns.Add("Marka / Model", typeof(string));
             aracTablosu.Columns.Add("Kapasite (kişi)", typeof(string));
@@ -175,7 +177,7 @@ namespace afad
                 BackColor = Tema.Panel,
                 ForeColor = Tema.MetinAna,
                 BorderStyle = BorderStyle.FixedSingle,
-                PlaceholderText = "Plaka / Marka ara...",
+                PlaceholderText = "Plaka / Firma ara...",
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
                 Location = new Point(pnlTabloUst.Width - 160, 8)
             };
@@ -229,9 +231,13 @@ namespace afad
             if (sadeceMusait && Bitis <= Baslangic)
                 throw new InvalidOperationException("Görev bitişi, başlangıçtan sonra olmalıdır.");
 
-            araclar = sadeceMusait
-                ? await ApiIstemcisi.AraclariGetir(SeciliTurKodu(), Baslangic, Bitis)
-                : await ApiIstemcisi.AraclariGetir();
+            var aracGorevi = sadeceMusait
+                ? ApiIstemcisi.AraclariGetir(SeciliTurKodu(), Baslangic, Bitis)
+                : ApiIstemcisi.AraclariGetir();
+            var firmaGorevi = ApiIstemcisi.FirmalariGetir();
+            await Task.WhenAll(aracGorevi, firmaGorevi);
+            araclar = aracGorevi.Result;
+            firmaAdlari = firmaGorevi.Result.ToDictionary(f => f.Id, f => f.Name);
 
             Guid? seciliId = TabloSecimi.SeciliId(dgwFirmaStoklari);
 
@@ -242,6 +248,7 @@ namespace afad
                 aracTablosu.Rows.Add(
                     a.Id,
                     a.Plate,
+                    FirmaAdi(a),
                     Etiketler.AracTuru(a.Type),
                     string.IsNullOrEmpty(marka) ? "-" : marka + (a.Year.HasValue ? $" ({a.Year})" : ""),
                     a.Passengers?.ToString() ?? "-",
@@ -287,8 +294,12 @@ namespace afad
             string aranan = txtArama.Text.Trim().Replace("'", "''").Replace("[", "[[]").Replace("%", "[%]").Replace("*", "[*]");
             aracTablosu.DefaultView.RowFilter = string.IsNullOrEmpty(aranan)
                 ? ""
-                : $"[Plaka] LIKE '%{aranan}%' OR [Marka / Model] LIKE '%{aranan}%' OR [Konum] LIKE '%{aranan}%'";
+                : $"[Plaka] LIKE '%{aranan}%' OR [Firma] LIKE '%{aranan}%' OR [Marka / Model] LIKE '%{aranan}%' OR [Konum] LIKE '%{aranan}%'";
         }
+
+        // Eski sunucuda firma listesi yoktur; o zaman araç türü gösterilir
+        private string FirmaAdi(Arac a) =>
+            firmaAdlari.TryGetValue(a.CompanyId, out string? ad) ? ad : Etiketler.AracTuru(a.Type);
 
         private Arac? SeciliArac()
         {
@@ -302,7 +313,7 @@ namespace afad
             if (arac != null)
             {
                 lblSeciliArac.Text = Etiketler.AracAdi(arac);
-                lblSeciliAracDetay.Text = $"{Etiketler.AracTuru(arac.Type)} · {Sehirler.Adi(arac.Lat, arac.Lon)} · {Etiketler.AracDurumu(arac.Status)}";
+                lblSeciliAracDetay.Text = $"{FirmaAdi(arac)} · {Sehirler.Adi(arac.Lat, arac.Lon)} · {Etiketler.AracDurumu(arac.Status)}";
             }
             else
             {

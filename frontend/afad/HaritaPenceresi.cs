@@ -218,7 +218,7 @@ namespace afad
                 {
                     return;
                 }
-                catch (ApiHatasi h) when (h.HttpDurumu is 404 or 405)
+                catch (ApiHatasi h) when (ApiIstemcisi.CanliTakipYokMu(h))
                 {
                     lblSecim.Text = "Canlı takip bu sunucuda henüz yok (backend güncellemesi yayına alınmamış).";
                     return;
@@ -240,16 +240,26 @@ namespace afad
             }
         }
 
+        // Hız bilgisi varsa hız, yoksa konumun ne kadar önce güncellendiği gösterilir
+        private static string CanliEk(CanliKonum k)
+        {
+            if (k.SpeedKmh > 0) return string.Create(CultureInfo.CurrentCulture, $"{k.SpeedKmh:0} km/s");
+            TimeSpan gecen = DateTimeOffset.Now - k.Timestamp;
+            if (gecen.TotalMinutes < 1) return "az önce";
+            if (gecen.TotalHours < 1) return $"{(int)gecen.TotalMinutes} dk önce";
+            if (gecen.TotalDays < 1) return $"{(int)gecen.TotalHours} sa önce";
+            return k.Timestamp.ToLocalTime().ToString("dd.MM HH:mm");
+        }
+
         private async Task PaketiGoster(List<CanliKonum> paket)
         {
             if (IsDisposed || tarayici.CoreWebView2 == null) return;
             string json = JsonSerializer.Serialize(paket.Select(k => new
             {
                 id = k.VehicleId,
-                lat = k.Latitude,
-                lon = k.Longitude,
-                etiket = string.Create(CultureInfo.CurrentCulture,
-                    $"{k.Plate} · {Etiketler.AracDurumu(k.Status)} · {k.SpeedKmh:0} km/s"),
+                lat = k.Lat,
+                lon = k.Lon,
+                etiket = $"{k.Plate} · {Etiketler.AracDurumu(k.Status)} · {CanliEk(k)}",
                 renk = Etiketler.AracDurumRengi(k.Status)
             }));
             await tarayici.CoreWebView2.ExecuteScriptAsync($"canliGuncelle({json});");

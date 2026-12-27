@@ -27,6 +27,8 @@ namespace afad
         private ComboBox cmbYeniDurum = null!;
         private Button btnDurumKaydet = null!;
         private Button btnHaritadaGor = null!;
+        private Button btnKonumGuncelle = null!;
+        private Label lblKonumBilgi = null!;
         private Guid? sonSeciliAracId;
         private string? sonSeciliAracDurumu;
         // Seçili aracın mevcut durumundan geçebileceği durumlar (açılır listedeki sırayla)
@@ -168,7 +170,7 @@ namespace afad
             Panel pnlDurumDegistir = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 52,
+                Height = 94,
                 BackColor = Tema.Panel,
                 Padding = new Padding(0, 6, 0, 0)
             };
@@ -178,14 +180,30 @@ namespace afad
                 ForeColor = Tema.MetinSoluk,
                 Font = new Font("Segoe UI", 9.5F),
                 Location = new Point(12, 17),
-                Size = new Size(210, 20),
+                Size = new Size(320, 20),
                 AutoEllipsis = true
             };
             pnlDurumDegistir.Controls.Add(lblSeciliArac);
-            btnHaritadaGor = Tema.Buton("Haritada Gör", Tema.IkincilButon, 100, 34);
-            btnHaritadaGor.Location = new Point(228, 9);
+
+            // İkinci satır: aracın son konumu, haritada gösterme ve konumu güncelleme
+            lblKonumBilgi = new Label
+            {
+                Text = "",
+                ForeColor = Tema.MetinSoluk,
+                Font = new Font("Segoe UI", 9F),
+                Location = new Point(12, 59),
+                Size = new Size(320, 20),
+                AutoEllipsis = true
+            };
+            pnlDurumDegistir.Controls.Add(lblKonumBilgi);
+            btnHaritadaGor = Tema.Buton("Haritada Gör", Tema.IkincilButon, 110, 34);
+            btnHaritadaGor.Location = new Point(342, 51);
             btnHaritadaGor.Click += (s, e) => SeciliAraciHaritadaGoster();
             pnlDurumDegistir.Controls.Add(btnHaritadaGor);
+            btnKonumGuncelle = Tema.Buton("Konumu Güncelle", Tema.IkincilButon, 150, 34);
+            btnKonumGuncelle.Location = new Point(462, 51);
+            btnKonumGuncelle.Click += BtnKonumGuncelle_Click;
+            pnlDurumDegistir.Controls.Add(btnKonumGuncelle);
             // "Yeni durum:" yazısı ile kutu arasında yüksek DPI'da da çakışmayacak kadar boşluk bırakılır
             pnlDurumDegistir.Controls.Add(Tema.AlanBasligi("Yeni durum:", 342, 17));
             cmbYeniDurum = Tema.SecimKutusu(440, 13, 130);
@@ -249,6 +267,11 @@ namespace afad
         {
             Arac? arac = SeciliArac();
             Tema.ButonDurumu(btnHaritadaGor, arac?.Lat != null && arac.Lon != null);
+            Tema.ButonDurumu(btnKonumGuncelle, arac != null);
+            lblKonumBilgi.Text = arac?.Lat is double enlem && arac.Lon is double boylam
+                ? $"Konum: {Sehirler.Adi(enlem, boylam)} ({HaritaPenceresi.KoordinatMetni(enlem, boylam)})" +
+                  (arac.LocationUpdatedAt is DateTimeOffset z ? $" · {Etiketler.Zaman(z)}" : "")
+                : arac != null ? "Konum kayıtlı değil" : "";
 
             if (arac == null)
             {
@@ -288,6 +311,24 @@ namespace afad
                 ? $"{Etiketler.AracAdi(arac)}  ·  {Sehirler.Adi(enlem, boylam)}  ({HaritaPenceresi.KoordinatMetni(enlem, boylam)})"
                 : Etiketler.AracAdi(arac);
             HaritaPenceresi.Goster(this, "Araç Konumu", bilgi, HaritaNoktasi.AracNoktasi(arac));
+        }
+
+        // Haritadan yeni konum seçilir ve PATCH /api/vehicles/{id}/location ile gönderilir;
+        // canlı takip ekranı aracı yeni konumunda gösterir
+        private async void BtnKonumGuncelle_Click(object? sender, EventArgs e)
+        {
+            if (SeciliArac() is not Arac arac) return;
+            using var harita = new HaritaPenceresi(arac.Lat ?? 39.0, arac.Lon ?? 35.0);
+            if (harita.ShowDialog(this) != DialogResult.OK || harita.SeciliEnlem is not double enlem
+                || harita.SeciliBoylam is not double boylam)
+                return;
+
+            enlem = Math.Round(enlem, 6);
+            boylam = Math.Round(boylam, 6);
+            bool basarili = await IslemYap(btnKonumGuncelle, () => ApiIstemcisi.AracKonumunuGuncelle(arac.Id, enlem, boylam));
+            if (basarili)
+                Tema.Bilgi($"{arac.Plate} plakalı aracın konumu {harita.SeciliIl ?? Sehirler.Adi(enlem, boylam)} olarak güncellendi.");
+            await VerileriYenile();
         }
 
         // Konum sütununun üstüne gelince aracın tam koordinatını gösterir

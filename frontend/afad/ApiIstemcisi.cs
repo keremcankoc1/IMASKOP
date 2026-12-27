@@ -130,6 +130,24 @@ namespace afad
         public static Task<Firma> FirmaOlustur(FirmaGirdisi girdi) =>
             Gonder<Firma>(HttpMethod.Post, "api/companies", girdi);
 
+        // GET /api/companies: AFAD bütün firmaları, firma yalnızca kendisini görür.
+        // Eski sunucuda bu adres yoktur (GET için 405); o zaman boş liste döner ve ekranlar firma adı göstermez.
+        public static async Task<List<Firma>> FirmalariGetir()
+        {
+            try
+            {
+                return await Gonder<List<Firma>>(HttpMethod.Get, "api/companies");
+            }
+            catch (ApiHatasi h) when ((h.HttpDurumu == 404 || h.HttpDurumu == 405) && h.Kod == "")
+            {
+                return new List<Firma>();
+            }
+        }
+
+        // PATCH /api/vehicles/{id}/location: aracın son konumu; canlı takip akışı bu konumu yayınlar
+        public static Task<Arac> AracKonumunuGuncelle(Guid aracId, double enlem, double boylam) =>
+            Gonder<Arac>(HttpMethod.Patch, $"api/vehicles/{aracId}/location", new { lat = enlem, lon = boylam });
+
         public static Task<Arac> AracEkle(AracGirdisi girdi) =>
             Gonder<Arac>(HttpMethod.Post, "api/vehicles", girdi);
 
@@ -215,7 +233,8 @@ namespace afad
         // ================= Canlı konum akışı (GET /api/vehicles/stream, SSE) =================
 
         // Sunucu her 2 saniyede bir "data: [...]" satırı gönderir. Her paket geldiğinde geri çağırım çalışır.
-        // Bağlantı kesilene ya da iptal edilene kadar döner; adres sunucuda yoksa ApiHatasi (404) fırlatır.
+        // Bağlantı kesilene ya da iptal edilene kadar döner; adres sunucuda yoksa ApiHatasi fırlatır
+        // (eski sunucu "stream" sözcüğünü araç kimliği sanıp 400 invalid_id döndürür, bkz. CanliTakipYokMu).
         public static async Task CanliKonumlariDinle(Func<List<CanliKonum>, Task> geldi, CancellationToken iptal)
         {
             using var istek = new HttpRequestMessage(HttpMethod.Get, "api/vehicles/stream");
@@ -225,7 +244,19 @@ namespace afad
 
             using var yanit = await akisHttp.SendAsync(istek, HttpCompletionOption.ResponseHeadersRead, iptal);
             if (!yanit.IsSuccessStatusCode)
-                throw new ApiHatasi((int)yanit.StatusCode, "");
+            {
+                string kod = "";
+                if (yanit.Content.Headers.ContentType?.MediaType == "application/json")
+                {
+                    try
+                    {
+                        var hata = await yanit.Content.ReadFromJsonAsync<Dictionary<string, string>>(jsonAyarlari, iptal);
+                        if (hata != null && hata.TryGetValue("error", out var k)) kod = k;
+                    }
+                    catch (JsonException) { }
+                }
+                throw new ApiHatasi((int)yanit.StatusCode, kod);
+            }
 
             using var okuyucu = new StreamReader(await yanit.Content.ReadAsStreamAsync(iptal));
             var veri = new System.Text.StringBuilder();
@@ -246,6 +277,11 @@ namespace afad
                 if (paket != null) await geldi(paket);
             }
         }
+
+        // Canlı takip adresi bu sunucuda yoksa: yeni yönlendirme yok (404/405) ya da eski sunucu
+        // "GET /api/vehicles/{id}" kuralıyla "stream"i geçersiz araç kimliği saydı (400 invalid_id)
+        public static bool CanliTakipYokMu(ApiHatasi h) =>
+            h.HttpDurumu is 404 or 405 || (h.HttpDurumu == 400 && h.Kod == "invalid_id");
 
         // ================= Ortak istek altyapısı =================
 

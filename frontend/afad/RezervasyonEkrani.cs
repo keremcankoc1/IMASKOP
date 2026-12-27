@@ -17,6 +17,8 @@ namespace afad
         protected List<Rezervasyon> Rezervasyonlar = new();
         protected Dictionary<Guid, Arac> Araclar = new();
         protected Dictionary<Guid, Talep> Talepler = new();
+        // AFAD ekranında firma adları için (GET /api/companies; eski sunucuda boş kalır)
+        protected Dictionary<Guid, string> FirmaAdlari = new();
 
         private readonly DataTable tablo = new();
         private Label lblSayac = null!;
@@ -160,7 +162,8 @@ namespace afad
             tablo.Columns.Add("Rezervasyon No", typeof(string));
             tablo.Columns.Add("Plaka", typeof(string));
             tablo.Columns.Add("Araç Türü", typeof(string));
-            if (konumGosterilsin) tablo.Columns.Add("Sevk Konumu", typeof(string));
+            if (konumGosterilsin) tablo.Columns.Add("Firma", typeof(string));
+            tablo.Columns.Add("Sevk Konumu", typeof(string));
             tablo.Columns.Add("Başlangıç", typeof(string));
             tablo.Columns.Add("Bitiş", typeof(string));
             tablo.Columns.Add("Durum", typeof(string));
@@ -170,12 +173,15 @@ namespace afad
         {
             var rezervasyonGorevi = ApiIstemcisi.RezervasyonlariGetir();
             var aracGorevi = ApiIstemcisi.AraclariGetir();
+            // Sevk konumu yeni sunucuda rezervasyonun içinde gelir; eski sunucu için AFAD talepleri de okunur
             var talepGorevi = konumGosterilsin ? ApiIstemcisi.TalepleriGetir() : Task.FromResult(new List<Talep>());
-            await Task.WhenAll(rezervasyonGorevi, aracGorevi, talepGorevi);
+            var firmaGorevi = konumGosterilsin ? ApiIstemcisi.FirmalariGetir() : Task.FromResult(new List<Firma>());
+            await Task.WhenAll(rezervasyonGorevi, aracGorevi, talepGorevi, firmaGorevi);
 
             Rezervasyonlar = rezervasyonGorevi.Result;
             Araclar = aracGorevi.Result.ToDictionary(a => a.Id);
             Talepler = talepGorevi.Result.ToDictionary(t => t.Id);
+            FirmaAdlari = firmaGorevi.Result.ToDictionary(f => f.Id, f => f.Name);
 
             Guid? seciliId = TabloSecimi.SeciliId(Liste);
 
@@ -190,7 +196,8 @@ namespace afad
                 satir["Plaka"] = arac?.Plate ?? "-";
                 satir["Araç Türü"] = arac != null ? Etiketler.AracTuru(arac.Type) : "-";
                 if (konumGosterilsin)
-                    satir["Sevk Konumu"] = Talepler.TryGetValue(r.RequestId, out Talep? t) ? Sehirler.Adi(t.PickUpLat, t.PickUpLon) : "-";
+                    satir["Firma"] = FirmaAdlari.TryGetValue(r.CompanyId, out string? firma) ? firma : "-";
+                satir["Sevk Konumu"] = SevkKoordinati(r) is (double enlem, double boylam) ? Sehirler.Adi(enlem, boylam) : "-";
                 satir["Başlangıç"] = Etiketler.Zaman(r.StartAt);
                 satir["Bitiş"] = Etiketler.Zaman(r.EndAt);
                 satir["Durum"] = Etiketler.RezervasyonDurumu(r.Status);
@@ -212,8 +219,8 @@ namespace afad
 
             string aranan = txtArama.Text.Trim().Replace("'", "''").Replace("[", "[[]").Replace("%", "[%]").Replace("*", "[*]");
             if (!string.IsNullOrEmpty(aranan))
-                kosullar.Add($"([Plaka] LIKE '%{aranan}%' OR [Rezervasyon No] LIKE '%{aranan}%'" +
-                             (konumGosterilsin ? $" OR [Sevk Konumu] LIKE '%{aranan}%'" : "") + ")");
+                kosullar.Add($"([Plaka] LIKE '%{aranan}%' OR [Rezervasyon No] LIKE '%{aranan}%' OR [Sevk Konumu] LIKE '%{aranan}%'" +
+                             (konumGosterilsin ? $" OR [Firma] LIKE '%{aranan}%'" : "") + ")");
 
             if (cmbDurumFiltre.SelectedIndex > 0)
                 kosullar.Add($"[Durum] = '{cmbDurumFiltre.SelectedItem}'");
@@ -246,12 +253,13 @@ namespace afad
             if (r != null)
             {
                 lblNo.Text = Etiketler.KisaNo(r.Id);
+                string firma = FirmaAdlari.TryGetValue(r.CompanyId, out string? ad) ? " · " + ad : "";
                 lblArac.Text = Araclar.TryGetValue(r.VehicleId, out Arac? a)
-                    ? $"{Etiketler.AracTuru(a.Type)} · {Etiketler.AracAdi(a)}"
+                    ? $"{Etiketler.AracTuru(a.Type)} · {Etiketler.AracAdi(a)}{firma}"
                     : "-";
-                lblKonum.Text = Talepler.TryGetValue(r.RequestId, out Talep? t)
-                    ? Sehirler.Adi(t.PickUpLat, t.PickUpLon) + $"  ({t.PickUpLat:0.0000}, {t.PickUpLon:0.0000})"
-                    : (konumGosterilsin ? "-" : "API firmaya konum göndermiyor");
+                lblKonum.Text = SevkKoordinati(r) is (double enlem, double boylam)
+                    ? $"{Sehirler.Adi(enlem, boylam)}  ({HaritaPenceresi.KoordinatMetni(enlem, boylam)})"
+                    : (konumGosterilsin ? "-" : "Sunucu konum göndermedi");
                 lblZaman.Text = $"{Etiketler.Zaman(r.StartAt)} - {r.EndAt.ToLocalTime():HH:mm dd.MM}";
                 lblDurum.Text = Etiketler.RezervasyonDurumu(r.Status);
                 lblDurum.ForeColor = Etiketler.RezervasyonRengi(r.Status);
@@ -266,8 +274,15 @@ namespace afad
                 lblDurum.ForeColor = Tema.MetinAna;
             }
 
-            Tema.ButonDurumu(btnHaritada, r != null && (AracinKonumu(r) != null || Talepler.ContainsKey(r.RequestId)));
+            Tema.ButonDurumu(btnHaritada, r != null && (AracinKonumu(r) != null || SevkKoordinati(r) != null));
             ButonlariGuncelle(r);
+        }
+
+        // Önce rezervasyonun kendi alanları (yeni sunucu), yoksa AFAD'ın talep kaydı (eski sunucu)
+        private (double Enlem, double Boylam)? SevkKoordinati(Rezervasyon r)
+        {
+            if (r.PickUpLat is double enlem && r.PickUpLon is double boylam) return (enlem, boylam);
+            return Talepler.TryGetValue(r.RequestId, out Talep? t) ? (t.PickUpLat, t.PickUpLon) : null;
         }
 
         private HaritaNoktasi? AracinKonumu(Rezervasyon r) =>
@@ -277,11 +292,11 @@ namespace afad
         private void SeciliKonumlariGoster()
         {
             if (SeciliRezervasyon() is not Rezervasyon r) return;
-            HaritaNoktasi? sevk = Talepler.TryGetValue(r.RequestId, out Talep? t)
-                ? HaritaNoktasi.SevkNoktasi(t.PickUpLat, t.PickUpLon)
+            HaritaNoktasi? sevk = SevkKoordinati(r) is (double enlem, double boylam)
+                ? HaritaNoktasi.SevkNoktasi(enlem, boylam)
                 : null;
             string bilgi = $"Rezervasyon {Etiketler.KisaNo(r.Id)}  ·  {Etiketler.Zaman(r.StartAt)}" +
-                           (sevk == null && !konumGosterilsin ? "  ·  sevk konumu firmaya iletilmiyor" : "");
+                           (sevk == null ? "  ·  sevk konumu sunucudan gelmedi" : "");
             HaritaPenceresi.Goster(this, "Rezervasyon Konumları", bilgi, AracinKonumu(r), sevk);
         }
 

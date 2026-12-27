@@ -47,6 +47,7 @@ namespace afad
         public double? Lat { get; set; }
         public double? Lon { get; set; }
         public double? PricePerKm { get; set; }
+        public DateTimeOffset? LocationUpdatedAt { get; set; }
     }
 
     public sealed class Talep
@@ -81,6 +82,9 @@ namespace afad
         public DateTimeOffset? CompletedAt { get; set; }
         public DateTimeOffset? CancelledAt { get; set; }
         public DateTimeOffset CreatedAt { get; set; }
+        // Talebin sevk konumu (yeni sunucu rezervasyon yanıtına ekler; eski sunucuda null)
+        public double? PickUpLat { get; set; }
+        public double? PickUpLon { get; set; }
     }
 
     public sealed class FirmaGirdisi
@@ -121,14 +125,14 @@ namespace afad
         public DateTimeOffset? EndAt { get; set; }
     }
 
-    // Canlı takip akışındaki bir aracın anlık konumu (alan adları: latitude, longitude, speed_kmh)
+    // Canlı takip akışındaki bir aracın son bilinen konumu (veritabanındaki PATCH /location kayıtları)
     public sealed class CanliKonum
     {
         public string VehicleId { get; set; } = "";
         public string Plate { get; set; } = "";
         public string Status { get; set; } = "";
-        public double Latitude { get; set; }
-        public double Longitude { get; set; }
+        public double Lat { get; set; }
+        public double Lon { get; set; }
         public double SpeedKmh { get; set; }
         public DateTimeOffset Timestamp { get; set; }
     }

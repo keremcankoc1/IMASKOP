@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -305,6 +306,7 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("GET /api/audit-logs", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		return s.AuditLogs(r.Context(), u)
 	}))
+	mux.HandleFunc("GET /api/vehicles/stream", a.streamVehicles)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
@@ -371,4 +373,43 @@ func (l *limiter) allow(r *http.Request) bool {
 	b.count++
 	l.clients[host] = b
 	return b.count <= 30
+}
+
+func (a *API) streamVehicles(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		failure(w, &service.Error{Status: 500, Code: "streaming_unsupported"})
+		return
+	}
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	sim := service.NewTelemetrySimulator()
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	send := func() {
+		payload, err := json.Marshal(sim.Step())
+		if err != nil {
+			return
+		}
+
+		fmt.Fprintf(w, "data: %s\n\n", payload)
+		flusher.Flush()
+	}
+	send()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			send()
+		}
+	}
 }

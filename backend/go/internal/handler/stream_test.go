@@ -51,3 +51,18 @@ func TestVehicleStreamSSE(t *testing.T) {
 		t.Errorf("vehicle did not move between SSE events")
 	}
 }
+
+func TestVehicleStreamRequiresAuth(t *testing.T) {
+	srv := httptest.NewServer((&API{Service: &service.Service{}}).Routes())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/vehicles/stream")
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized without bearer token, got %d", resp.StatusCode)
+	}
+}

@@ -152,6 +152,9 @@ func (a *API) Routes() http.Handler {
 		return s.Login(r.Context(), in)
 	}))
 	mux.HandleFunc("GET /api/me", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) { return u, nil }))
+	mux.HandleFunc("GET /api/companies", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		return s.Companies(r.Context(), u)
+	}))
 	mux.HandleFunc("POST /api/companies", a.wrap(true, 201, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in service.CompanyInput
 		if err := body(w, r, &in); err != nil {
@@ -376,6 +379,22 @@ func (l *limiter) allow(r *http.Request) bool {
 }
 
 func (a *API) streamVehicles(w http.ResponseWriter, r *http.Request) {
+	var u model.User
+	useDB := a.Service != nil && a.Service.Store != nil && a.Service.Store.DB != nil
+	if a.Service != nil {
+		header := r.Header.Get("Authorization")
+		if !strings.HasPrefix(header, "Bearer ") {
+			failure(w, &service.Error{Status: 401, Code: "bearer_token_required"})
+			return
+		}
+		var err error
+		u, err = a.Service.Authenticate(r.Context(), strings.TrimPrefix(header, "Bearer "))
+		if err != nil {
+			failure(w, err)
+			return
+		}
+	}
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		failure(w, &service.Error{Status: 500, Code: "streaming_unsupported"})
@@ -389,12 +408,25 @@ func (a *API) streamVehicles(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	sim := service.NewTelemetrySimulator()
+	var sim *service.TelemetrySimulator
+	if !useDB {
+		sim = service.NewTelemetrySimulator()
+	}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
 	send := func() {
-		payload, err := json.Marshal(sim.Step())
+		var events []service.VehiclePositionEvent
+		if useDB {
+			var err error
+			events, err = a.Service.LiveVehiclePositions(r.Context(), u)
+			if err != nil {
+				return
+			}
+		} else {
+			events = sim.Step()
+		}
+		payload, err := json.Marshal(events)
 		if err != nil {
 			return
 		}

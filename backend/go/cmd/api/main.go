@@ -50,8 +50,8 @@ func run() error {
 	}
 	defer db.Close()
 	var version string
-	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations WHERE version='000002'").Scan(&version); err != nil {
-		return errors.New("migration 000002 required; run the SQL migration script with administrator credentials")
+	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations WHERE version='000005'").Scan(&version); err != nil {
+		return errors.New("migration 000005 required; run the SQL migration script with administrator credentials")
 	}
 	s := &service.Service{Store: &repository.Store{DB: db}, Secret: []byte(c.Secret)}
 	if *check {

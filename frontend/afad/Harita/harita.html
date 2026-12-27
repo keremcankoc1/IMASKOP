@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Konum Seç</title>
+  <link rel="stylesheet" href="leaflet.css">
+  <style>
+    html, body, #harita { height: 100%; margin: 0; }
+    body { font-family: "Segoe UI", sans-serif; }
+    #arama { position: absolute; top: 10px; left: 54px; z-index: 1000; display: flex; gap: 6px; }
+    #arama input { width: 280px; padding: 7px 9px; border: 1px solid #8a8f9a; border-radius: 4px; font-size: 13px; }
+    #arama button { padding: 7px 14px; border: 0; border-radius: 4px; background: #2d73d2; color: #fff; font-weight: 600; cursor: pointer; }
+    #ipucu { position: absolute; bottom: 24px; left: 10px; z-index: 1000; background: rgba(28, 30, 36, .88);
+             color: #ebeef2; padding: 7px 11px; border-radius: 4px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div id="harita"></div>
+  <div id="arama">
+    <input id="sorgu" placeholder="Yer ara (ör. Elbistan, Kahramanmaraş)">
+    <button id="ara">Ara</button>
+  </div>
+  <div id="ipucu">Haritaya tıklayarak konumu işaretleyin; işareti sürükleyerek düzeltebilirsiniz.</div>
+
+  <script src="leaflet.js"></script>
+  <script>
+    const parametre = new URLSearchParams(location.search);
+    const ilkEnlem = parseFloat(parametre.get("lat"));
+    const ilkBoylam = parseFloat(parametre.get("lon"));
+    const ilkVar = !isNaN(ilkEnlem) && !isNaN(ilkBoylam);
+
+    const harita = L.map("harita").setView(ilkVar ? [ilkEnlem, ilkBoylam] : [39.0, 35.0], ilkVar ? 11 : 6);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları'
+    }).addTo(harita);
+
+    // Görsel dosyası gerektirmeyen iğne işareti
+    function ikonOlustur(renk) {
+      return L.divIcon({
+        className: "",
+        html: '<svg width="28" height="40" viewBox="0 0 28 40"><path d="M14 0C6.3 0 0 6.2 0 13.9 0 24.3 14 40 14 40s14-15.7 14-26.1C28 6.2 21.7 0 14 0z" fill="'
+              + renk + '" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="#fff"/></svg>',
+        iconSize: [28, 40],
+        iconAnchor: [14, 40],
+        tooltipAnchor: [0, -36]
+      });
+    }
+    const ikon = ikonOlustur("#c62f2f");
+    const gosterim = parametre.get("mod") === "goster" || parametre.get("mod") === "canli";
+    const canli = parametre.get("mod") === "canli";
+
+    let isaret = null;
+
+    function bildir(konum) {
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage({ lat: konum.lat, lon: konum.lng });
+      }
+    }
+
+    function sec(konum) {
+      if (!isaret) {
+        isaret = L.marker(konum, { icon: ikon, draggable: true }).addTo(harita);
+        isaret.on("dragend", () => bildir(isaret.getLatLng()));
+      } else {
+        isaret.setLatLng(konum);
+      }
+      bildir(konum);
+    }
+
+    if (!gosterim) {
+      harita.on("click", e => sec(e.latlng));
+      if (ilkVar) sec(L.latLng(ilkEnlem, ilkBoylam));
+    } else {
+      // Yalnızca görüntüleme: arama kapalı, noktaları uygulama noktalariGoster() ile gönderir
+      document.getElementById("arama").style.display = "none";
+      document.getElementById("ipucu").textContent = canli
+        ? "Araç konumları sunucudan canlı olarak gelir; çizgiler aracın son izini gösterir."
+        : "Yakınlaştırmak için fare tekerleğini kullanabilirsiniz.";
+    }
+
+    // liste: [{ lat, lon, etiket, renk }] — iki nokta varsa aralarına kesikli çizgi ve kuş uçuşu mesafe eklenir
+    window.noktalariGoster = function (liste) {
+      const sinirlar = [];
+      for (const n of liste) {
+        const konum = L.latLng(n.lat, n.lon);
+        L.marker(konum, { icon: ikonOlustur(n.renk || "#c62f2f") })
+          .bindTooltip(n.etiket, { permanent: true, direction: "top" })
+          .addTo(harita);
+        sinirlar.push(konum);
+      }
+      if (sinirlar.length === 2) {
+        const km = (sinirlar[0].distanceTo(sinirlar[1]) / 1000).toFixed(1);
+        L.polyline(sinirlar, { color: "#2d73d2", weight: 3, dashArray: "8 6" })
+          .bindTooltip(km + " km (kuş uçuşu)", { permanent: true, direction: "center" })
+          .addTo(harita);
+      }
+      if (sinirlar.length === 1) harita.setView(sinirlar[0], 13);
+      else if (sinirlar.length > 1) harita.fitBounds(L.latLngBounds(sinirlar), { padding: [60, 60], maxZoom: 14 });
+    };
+
+    // Canlı takip: liste [{ id, lat, lon, etiket, renk }]; her araç tek iğneyle izlenir, son 30 konumu iz olarak çizilir
+    const canliAraclar = {};
+    let ilkCanliPaket = true;
+    window.canliGuncelle = function (liste) {
+      for (const n of liste) {
+        const konum = L.latLng(n.lat, n.lon);
+        let a = canliAraclar[n.id];
+        if (!a) {
+          a = canliAraclar[n.id] = {
+            isaret: L.marker(konum, { icon: ikonOlustur(n.renk) })
+              .bindTooltip(n.etiket, { permanent: true, direction: "top" }).addTo(harita),
+            iz: L.polyline([konum], { color: n.renk, weight: 3, opacity: 0.7 }).addTo(harita),
+            renk: n.renk
+          };
+        } else {
+          a.isaret.setLatLng(konum).setTooltipContent(n.etiket);
+          if (a.renk !== n.renk) { a.isaret.setIcon(ikonOlustur(n.renk)); a.iz.setStyle({ color: n.renk }); a.renk = n.renk; }
+          const noktalar = a.iz.getLatLngs();
+          noktalar.push(konum);
+          if (noktalar.length > 30) noktalar.shift();
+          a.iz.setLatLngs(noktalar);
+        }
+      }
+      if (ilkCanliPaket && liste.length > 0) {
+        ilkCanliPaket = false;
+        const sinir = L.latLngBounds(liste.map(n => [n.lat, n.lon]));
+        harita.fitBounds(sinir, { padding: [80, 80], maxZoom: 14 });
+      }
+    };
+
+    // Yer arama (OpenStreetMap Nominatim, yalnızca Türkiye)
+    async function ara() {
+      const sorgu = document.getElementById("sorgu").value.trim();
+      if (!sorgu) return;
+      try {
+        const yanit = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=tr&accept-language=tr&q="
+                                  + encodeURIComponent(sorgu));
+        const sonuc = await yanit.json();
+        if (sonuc.length === 0) { alert("Aranan yer bulunamadı."); return; }
+        const konum = L.latLng(parseFloat(sonuc[0].lat), parseFloat(sonuc[0].lon));
+        harita.setView(konum, 13);
+        sec(konum);
+      } catch {
+        alert("Arama servisine ulaşılamadı. Konumu haritaya tıklayarak seçebilirsiniz.");
+      }
+    }
+    document.getElementById("ara").addEventListener("click", ara);
+    document.getElementById("sorgu").addEventListener("keydown", e => { if (e.key === "Enter") ara(); });
+  </script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Haritadan konum seçme: OpenStreetMap haritası WebView2 içinde gösterilir -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4129.50" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Leaflet 1.9.4 (BSD-2, bkz. Harita/LEAFLET-LICENSE.txt) uygulamaya gömülüdür; CDN gerekmez -->
+    <EmbeddedResource Include="Harita\harita.html" LogicalName="afad.Harita.harita.html" />
+    <EmbeddedResource Include="Harita\leaflet.js" LogicalName="afad.Harita.leaflet.js" />
+    <EmbeddedResource Include="Harita\leaflet.css" LogicalName="afad.Harita.leaflet.css" />
+    <None Include="Harita\LEAFLET-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- WebView2 paketi WPF derlemesini de ekliyor; bu proje yalnızca Windows Forms kullandığı için
+       WindowsBase sürüm çakışması uyarısı vermesin diye WPF referansı çıkarılır -->
+  <Target Name="WebView2WpfReferansiniCikar" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+</Project>

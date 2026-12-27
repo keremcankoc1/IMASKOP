@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"imaskop/internal/model"
 	"imaskop/internal/repository"
+
+	"github.com/google/uuid"
 )
 
 type CompanyInput struct {
@@ -90,6 +91,9 @@ func (s *Service) UpdateCompany(ctx context.Context, u model.User, id string, in
 	}
 	return repository.One(ctx, s.Store.DB, "UPDATE companies c SET name=$1,tax_number=$2,phone=$3,address=$4,latitude=$5,longitude=$6 WHERE id=$7 RETURNING "+repository.CompanyJSON, in.Name, in.TaxNumber, in.Phone, in.Address, in.Lat, in.Lon, id)
 }
+func (s *Service) Companies(ctx context.Context, u model.User) ([]json.RawMessage, error) {
+	return repository.Many(ctx, s.Store.DB, "SELECT "+repository.CompanyJSON+" FROM companies c WHERE $1 <> 'COMPANY' OR c.owner_id=$2 ORDER BY c.created_at DESC LIMIT 200", u.Role, u.ID)
+}
 func (s *Service) CompanyLocation(ctx context.Context, u model.User, id string, in Location) (json.RawMessage, error) {
 	if in.Lat == nil || in.Lon == nil || !location(in.Lat, in.Lon) {
 		return nil, Bad("invalid_location")
@@ -122,7 +126,7 @@ func validVehicle(in VehicleInput) bool {
 	if in.Passengers != nil && *in.Passengers < 0 || in.CargoKg != nil && *in.CargoKg < 0 || in.PricePerKm != nil && *in.PricePerKm < 0 || in.Year != nil && (*in.Year < 1900 || *in.Year > 2100) {
 		return false
 	}
-	return in.Status == "" || in.Status == model.StatusAvailable || in.Status == model.StatusMaintenance || in.Status == model.StatusInUse
+	return in.Status == "" || in.Status.IsValid()
 }
 func (s *Service) CreateVehicle(ctx context.Context, u model.User, in VehicleInput) (json.RawMessage, error) {
 	if !validVehicle(in) || in.CompanyID == uuid.Nil {
@@ -147,13 +151,11 @@ func (s *Service) UpdateVehicle(ctx context.Context, u model.User, id string, in
 	if !validVehicle(in) {
 		return nil, Bad("invalid_vehicle")
 	}
-	if in.Status == "" {
-		in.Status = model.StatusAvailable
-	}
 	var result json.RawMessage
 	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
 		var cid string
-		if err := tx.QueryRowContext(ctx, "SELECT company_id FROM vehicles WHERE id=$1 FOR UPDATE", id).Scan(&cid); err != nil {
+		var current model.VehicleStatus
+		if err := tx.QueryRowContext(ctx, "SELECT company_id, status FROM vehicles WHERE id=$1 FOR UPDATE", id).Scan(&cid, &current); err != nil {
 			return err
 		}
 		if err := s.companyAccess(ctx, tx, u, cid); err != nil {
@@ -161,6 +163,13 @@ func (s *Service) UpdateVehicle(ctx context.Context, u model.User, id string, in
 		}
 		if in.CompanyID != uuid.Nil && in.CompanyID.String() != cid {
 			return Bad("vehicle_company_cannot_change")
+		}
+		nextStatus := current
+		if in.Status != "" {
+			nextStatus = in.Status
+		}
+		if nextStatus != current && !current.CanTransitionTo(nextStatus) {
+			return Conflict("invalid_vehicle_transition")
 		}
 		// Active bookings must keep their agreed type/capacity and operational availability.
 		var active bool
@@ -171,7 +180,7 @@ func (s *Service) UpdateVehicle(ctx context.Context, u model.User, id string, in
 			return Conflict("vehicle_has_active_reservations")
 		}
 		var err error
-		result, err = repository.One(ctx, tx, "UPDATE vehicles v SET plate=$1,type=$2,brand=$3,model=$4,year=$5,passengers=$6,cargo_kg=$7,latitude=$8,longitude=$9,location_updated_at=CASE WHEN $8::float8 IS NULL THEN NULL ELSE now() END,price_per_km=$10,status=$11 WHERE id=$12 RETURNING "+repository.VehicleJSON, strings.ToUpper(strings.TrimSpace(in.Plate)), in.Type, in.Brand, in.Model, in.Year, in.Passengers, in.CargoKg, in.Lat, in.Lon, in.PricePerKm, in.Status, id)
+		result, err = repository.One(ctx, tx, "UPDATE vehicles v SET plate=$1,type=$2,brand=$3,model=$4,year=$5,passengers=$6,cargo_kg=$7,latitude=$8,longitude=$9,location_updated_at=CASE WHEN $8::float8 IS NULL THEN NULL ELSE now() END,price_per_km=$10,status=$11 WHERE id=$12 RETURNING "+repository.VehicleJSON, strings.ToUpper(strings.TrimSpace(in.Plate)), in.Type, in.Brand, in.Model, in.Year, in.Passengers, in.CargoKg, in.Lat, in.Lon, in.PricePerKm, nextStatus, id)
 		return err
 	})
 	return result, err
@@ -202,7 +211,7 @@ func (s *Service) Vehicles(ctx context.Context, u model.User, f VehicleFilter) (
 		return nil, Bad("invalid_time_range")
 	}
 	// Company accounts see their fleet; AFAD/admin can browse all companies.
-	return repository.Many(ctx, s.Store.DB, "SELECT "+repository.VehicleJSON+" FROM vehicles v JOIN companies c ON c.id=v.company_id WHERE ($1='' OR v.type=$1) AND ($2=0 OR v.passengers >= $2) AND ($3::numeric=0 OR v.cargo_kg >= $3) AND ($4::timestamptz IS NULL OR (v.status NOT IN ('MAINTENANCE','IN_USE') AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.vehicle_id=v.id AND r.status IN ('PENDING','CONFIRMED') AND tstzrange(r.start_at,r.end_at,'[)') && tstzrange($4,$5,'[)')))) AND ($6 <> 'COMPANY' OR c.owner_id=$7) AND ($8='' OR v.company_id::text=$8) ORDER BY v.created_at DESC LIMIT 200", f.Type, f.Passengers, f.CargoKg, f.Start, f.End, u.Role, u.ID, f.CompanyID)
+	return repository.Many(ctx, s.Store.DB, "SELECT "+repository.VehicleJSON+" FROM vehicles v JOIN companies c ON c.id=v.company_id WHERE ($1='' OR v.type=$1) AND ($2=0 OR v.passengers >= $2) AND ($3::numeric=0 OR v.cargo_kg >= $3) AND ($4::timestamptz IS NULL OR (v.status NOT IN ('MAINTENANCE','IN_USE','EN_ROUTE') AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.vehicle_id=v.id AND r.status IN ('PENDING','CONFIRMED') AND tstzrange(r.start_at,r.end_at,'[)') && tstzrange($4,$5,'[)')))) AND ($6 <> 'COMPANY' OR c.owner_id=$7) AND ($8='' OR v.company_id::text=$8) ORDER BY v.created_at DESC LIMIT 200", f.Type, f.Passengers, f.CargoKg, f.Start, f.End, u.Role, u.ID, f.CompanyID)
 }
 func (s *Service) Vehicle(ctx context.Context, u model.User, id string) (json.RawMessage, error) {
 	if u.Role == model.RoleCompany {
@@ -211,4 +220,39 @@ func (s *Service) Vehicle(ctx context.Context, u model.User, id string) (json.Ra
 		}
 	}
 	return repository.One(ctx, s.Store.DB, "SELECT "+repository.VehicleJSON+" FROM vehicles v WHERE id=$1", id)
+}
+func (s *Service) UpdateVehicleStatus(ctx context.Context, u model.User, id string, next model.VehicleStatus, reason string) (json.RawMessage, error) {
+	if !next.IsValid() {
+		return nil, Bad("invalid_vehicle_status")
+	}
+
+	var result json.RawMessage
+	err := s.Store.Transaction(ctx, func(tx *sql.Tx) error {
+		var cid string
+		var current model.VehicleStatus
+
+		if err := tx.QueryRowContext(ctx, "SELECT company_id, status FROM vehicles WHERE id=$1 FOR UPDATE", id).Scan(&cid, &current); err != nil {
+			return err
+		}
+
+		if err := s.companyAccess(ctx, tx, u, cid); err != nil {
+			return err
+		}
+
+		if !current.CanTransitionTo(next) {
+			return Conflict("invalid_vehicle_transition")
+		}
+
+		var err error
+		result, err = repository.One(ctx, tx, "UPDATE vehicles v SET status=$1 WHERE id=$2 RETURNING "+repository.VehicleJSON, next, id)
+		if err != nil {
+			return err
+		}
+		return recordAudit(ctx, tx, u.ID, "VEHICLE_STATUS_CHANGED", "VEHICLE", id, reason, map[string]any{
+			"from": current,
+			"to":   next,
+		})
+	})
+
+	return result, err
 }

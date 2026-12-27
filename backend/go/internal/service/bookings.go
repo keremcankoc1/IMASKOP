@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"imaskop/internal/model"
 	"imaskop/internal/repository"
+
+	"github.com/google/uuid"
 )
 
 type RequestInput struct {
@@ -85,7 +87,7 @@ func checkVehicle(ctx context.Context, q repository.Queryer, r model.Request, id
 	if err := q.QueryRowContext(ctx, "SELECT company_id,type,status,passengers FROM vehicles WHERE id=$1 FOR UPDATE", id).Scan(&cid, &typ, &status, &capacity); err != nil {
 		return "", err
 	}
-	if typ != string(r.TypeOfVehicle) || status == "MAINTENANCE" || status == "IN_USE" || r.Passengers != nil && *r.Passengers > 0 && (capacity == nil || *capacity < *r.Passengers) {
+	if typ != string(r.TypeOfVehicle) || status == "MAINTENANCE" || status == "IN_USE" || status == "EN_ROUTE" || r.Passengers != nil && *r.Passengers > 0 && (capacity == nil || *capacity < *r.Passengers) {
 		return "", Conflict("vehicle_not_eligible")
 	}
 	if end != nil {
@@ -125,7 +127,7 @@ type ReservationInput struct {
 	EndAt     *time.Time `json:"end_at"`
 }
 
-func (s *Service) CreateReservation(ctx context.Context, u model.User, in ReservationInput) (json.RawMessage, error) {
+func (s *Service) CreateReservation(ctx context.Context, u model.User, in ReservationInput, idempotencyKey string) (json.RawMessage, error) {
 	if in.RequestID == uuid.Nil || in.VehicleID == uuid.Nil {
 		return nil, Bad("invalid_reservation")
 	}
@@ -134,6 +136,21 @@ func (s *Service) CreateReservation(ctx context.Context, u model.User, in Reserv
 		r, err := readRequest(ctx, tx, u, in.RequestID.String(), true)
 		if err != nil {
 			return err
+		}
+		if idempotencyKey != "" {
+			var cached []byte
+			err := tx.QueryRowContext(ctx,
+				"SELECT response_body FROM idempotency_keys WHERE key=$1 AND user_id=$2 AND endpoint='POST /api/reservations'",
+				idempotencyKey, u.ID,
+			).Scan(&cached)
+
+			if err == nil {
+				result = json.RawMessage(cached)
+				return nil
+			}
+			if !repository.IsMissing(err) {
+				return err
+			}
 		}
 		if r.Status != model.RequestStatusMatched || r.MatchedVehicleID == nil || *r.MatchedVehicleID != in.VehicleID {
 			return Conflict("request_must_match_vehicle")
@@ -159,16 +176,35 @@ func (s *Service) CreateReservation(ctx context.Context, u model.User, in Reserv
 		if _, err = tx.ExecContext(ctx, "UPDATE requests SET reservation_id=$1,status='RESERVED',end_at=$2 WHERE id=$3", rid, end, r.ID); err != nil {
 			return err
 		}
-		result, err = repository.One(ctx, tx, "SELECT to_jsonb(r) FROM reservations r WHERE id=$1", rid)
-		return err
+		result, err = repository.One(ctx, tx, "SELECT to_jsonb(r) || jsonb_build_object('pick_up_lat', req.pick_up_lat, 'pick_up_lon', req.pick_up_lon) FROM reservations r JOIN requests req ON req.id=r.request_id WHERE r.id=$1", rid)
+		if err != nil {
+			return err
+		}
+		if idempotencyKey != "" {
+			if _, err = tx.ExecContext(ctx,
+				"INSERT INTO idempotency_keys(key, user_id, endpoint, response_body) VALUES($1, $2, 'POST /api/reservations', $3)",
+				idempotencyKey, u.ID, result,
+			); err != nil {
+				return err
+			}
+		}
+
+		if err := recordAudit(ctx, tx, u.ID, "RESERVATION_CREATED", "RESERVATION", rid, "", map[string]any{
+			"request_id": r.ID,
+			"vehicle_id": in.VehicleID,
+		}); err != nil {
+			return err
+		}
+
+		return nil
 	})
 	return result, err
 }
 func (s *Service) Reservations(ctx context.Context, u model.User) ([]json.RawMessage, error) {
-	return repository.Many(ctx, s.Store.DB, "SELECT to_jsonb(r) FROM reservations r JOIN companies c ON c.id=r.company_id WHERE $1='ADMIN' OR ($1='COMPANY' AND c.owner_id=$2) OR ($1='CUSTOMER' AND r.customer_id=$2) ORDER BY r.created_at DESC LIMIT 200", u.Role, u.ID)
+	return repository.Many(ctx, s.Store.DB, "SELECT to_jsonb(r) || jsonb_build_object('pick_up_lat', req.pick_up_lat, 'pick_up_lon', req.pick_up_lon) FROM reservations r JOIN companies c ON c.id=r.company_id JOIN requests req ON req.id=r.request_id WHERE $1='ADMIN' OR ($1='COMPANY' AND c.owner_id=$2) OR ($1='CUSTOMER' AND r.customer_id=$2) ORDER BY r.created_at DESC LIMIT 200", u.Role, u.ID)
 }
 func (s *Service) Reservation(ctx context.Context, u model.User, id string) (json.RawMessage, error) {
-	return repository.One(ctx, s.Store.DB, "SELECT to_jsonb(r) FROM reservations r JOIN companies c ON c.id=r.company_id WHERE r.id=$1 AND ($2='ADMIN' OR ($2='COMPANY' AND c.owner_id=$3) OR ($2='CUSTOMER' AND r.customer_id=$3))", id, u.Role, u.ID)
+	return repository.One(ctx, s.Store.DB, "SELECT to_jsonb(r) || jsonb_build_object('pick_up_lat', req.pick_up_lat, 'pick_up_lon', req.pick_up_lon) FROM reservations r JOIN companies c ON c.id=r.company_id JOIN requests req ON req.id=r.request_id WHERE r.id=$1 AND ($2='ADMIN' OR ($2='COMPANY' AND c.owner_id=$3) OR ($2='CUSTOMER' AND r.customer_id=$3))", id, u.Role, u.ID)
 }
 func (s *Service) ReservationAction(ctx context.Context, u model.User, id, action string) (json.RawMessage, error) {
 	var result json.RawMessage
@@ -229,8 +265,31 @@ func (s *Service) ReservationAction(ctx context.Context, u model.User, id, actio
 		}
 		if action == "cancel" {
 			_, err = tx.ExecContext(ctx, "UPDATE requests SET status='CANCELLED' WHERE id=$1", reqID)
+			if err != nil {
+				return err
+			}
 		}
-		return err
+		switch action {
+		case "confirm":
+			if _, err = tx.ExecContext(ctx, "UPDATE vehicles SET status='RESERVED' WHERE id=$1 AND status='AVAILABLE'", vehicleID); err != nil {
+				return err
+			}
+		case "complete", "cancel":
+			var hasOtherConfirmed bool
+			if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM reservations WHERE vehicle_id=$1 AND status='CONFIRMED')", vehicleID).Scan(&hasOtherConfirmed); err != nil {
+				return err
+			}
+			if !hasOtherConfirmed {
+				if _, err = tx.ExecContext(ctx, "UPDATE vehicles SET status='AVAILABLE' WHERE id=$1 AND status IN ('RESERVED','EN_ROUTE','IN_USE')", vehicleID); err != nil {
+					return err
+				}
+			}
+		}
+		return recordAudit(ctx, tx, u.ID, "RESERVATION_"+strings.ToUpper(action), "RESERVATION", id, "", map[string]any{
+			"from":       status,
+			"action":     action,
+			"vehicle_id": vehicleID,
+		})
 	})
 	return result, err
 }

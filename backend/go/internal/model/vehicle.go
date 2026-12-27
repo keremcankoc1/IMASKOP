@@ -19,6 +19,7 @@ type VehicleStatus string
 const (
 	StatusAvailable   VehicleStatus = "AVAILABLE"
 	StatusReserved    VehicleStatus = "RESERVED"
+	StatusEnRoute     VehicleStatus = "EN_ROUTE"
 	StatusInUse       VehicleStatus = "IN_USE"
 	StatusMaintenance VehicleStatus = "MAINTENANCE"
 )

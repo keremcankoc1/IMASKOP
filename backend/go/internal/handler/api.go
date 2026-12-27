@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -13,11 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"imaskop/internal/model"
 	"imaskop/internal/repository"
 	"imaskop/internal/service"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type API struct {
@@ -150,6 +152,9 @@ func (a *API) Routes() http.Handler {
 		return s.Login(r.Context(), in)
 	}))
 	mux.HandleFunc("GET /api/me", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) { return u, nil }))
+	mux.HandleFunc("GET /api/companies", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		return s.Companies(r.Context(), u)
+	}))
 	mux.HandleFunc("POST /api/companies", a.wrap(true, 201, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in service.CompanyInput
 		if err := body(w, r, &in); err != nil {
@@ -226,6 +231,18 @@ func (a *API) Routes() http.Handler {
 		}
 		return s.VehicleLocation(r.Context(), u, r.PathValue("id"), in)
 	}))
+	mux.HandleFunc("PATCH /api/vehicles/{id}/status", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		var in struct {
+			Status model.VehicleStatus `json:"status"`
+			Reason string              `json:"reason"`
+		}
+
+		if err := body(w, r, &in); err != nil {
+			return nil, err
+		}
+
+		return s.UpdateVehicleStatus(r.Context(), u, r.PathValue("id"), in.Status, in.Reason)
+	}))
 	mux.HandleFunc("POST /api/requests", a.wrap(true, 201, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in service.RequestInput
 		if err := body(w, r, &in); err != nil {
@@ -246,6 +263,17 @@ func (a *API) Routes() http.Handler {
 		}
 		return s.Candidates(r.Context(), u, r.PathValue("id"), end)
 	}))
+	mux.HandleFunc("GET /api/requests/{id}/recommend", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		urgency := 1
+		if q := r.URL.Query().Get("urgency"); q != "" {
+			v, err := strconv.Atoi(q)
+			if err != nil {
+				return nil, service.Bad("invalid_urgency")
+			}
+			urgency = v
+		}
+		return s.RecommendVehicles(r.Context(), u, r.PathValue("id"), urgency)
+	}))
 	mux.HandleFunc("POST /api/requests/{id}/match", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		var in struct {
 			VehicleID uuid.UUID `json:"vehicle_id"`
@@ -263,7 +291,9 @@ func (a *API) Routes() http.Handler {
 		if err := body(w, r, &in); err != nil {
 			return nil, err
 		}
-		return s.CreateReservation(r.Context(), u, in)
+		key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+
+		return s.CreateReservation(r.Context(), u, in, key)
 	}))
 	mux.HandleFunc("GET /api/reservations", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
 		return s.Reservations(r.Context(), u)
@@ -276,6 +306,10 @@ func (a *API) Routes() http.Handler {
 			return s.ReservationAction(r.Context(), u, r.PathValue("id"), action)
 		}))
 	}
+	mux.HandleFunc("GET /api/audit-logs", a.wrap(true, 200, func(w http.ResponseWriter, r *http.Request, u model.User) (any, error) {
+		return s.AuditLogs(r.Context(), u)
+	}))
+	mux.HandleFunc("GET /api/vehicles/stream", a.streamVehicles)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
@@ -287,7 +321,7 @@ func (a *API) Routes() http.Handler {
 				return
 			}
 			w.Header().Set("Access-Control-Allow-Origin", a.Origin)
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS")
 		}
 		if r.Method == "OPTIONS" {
@@ -342,4 +376,72 @@ func (l *limiter) allow(r *http.Request) bool {
 	b.count++
 	l.clients[host] = b
 	return b.count <= 30
+}
+
+func (a *API) streamVehicles(w http.ResponseWriter, r *http.Request) {
+	var u model.User
+	useDB := a.Service != nil && a.Service.Store != nil && a.Service.Store.DB != nil
+	if a.Service != nil {
+		header := r.Header.Get("Authorization")
+		if !strings.HasPrefix(header, "Bearer ") {
+			failure(w, &service.Error{Status: 401, Code: "bearer_token_required"})
+			return
+		}
+		var err error
+		u, err = a.Service.Authenticate(r.Context(), strings.TrimPrefix(header, "Bearer "))
+		if err != nil {
+			failure(w, err)
+			return
+		}
+	}
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		failure(w, &service.Error{Status: 500, Code: "streaming_unsupported"})
+		return
+	}
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	var sim *service.TelemetrySimulator
+	if !useDB {
+		sim = service.NewTelemetrySimulator()
+	}
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	send := func() {
+		var events []service.VehiclePositionEvent
+		if useDB {
+			var err error
+			events, err = a.Service.LiveVehiclePositions(r.Context(), u)
+			if err != nil {
+				return
+			}
+		} else {
+			events = sim.Step()
+		}
+		payload, err := json.Marshal(events)
+		if err != nil {
+			return
+		}
+
+		fmt.Fprintf(w, "data: %s\n\n", payload)
+		flusher.Flush()
+	}
+	send()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			send()
+		}
+	}
 }

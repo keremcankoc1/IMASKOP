@@ -40,8 +40,16 @@ INSERT INTO public.schema_migrations(version) VALUES ('000001') ON CONFLICT DO N
 '@
 $bootstrap | & $psql @pgArgs -q -f -
 if ($LASTEXITCODE -ne 0) { throw 'Surum tablosu hazirlanamadi.' }
-if ((SqlScalar "SELECT count(*) FROM public.schema_migrations WHERE version='000002'") -eq '0') {
-    & $psql @pgArgs -f (Join-Path $PSScriptRoot 'migrations\000002_reservation_integrity.up.sql')
-    if ($LASTEXITCODE -ne 0) { throw '000002 basarisiz; veriler korundu.' }
+$migrations = @(
+    @{ Version = '000002'; File = 'migrations\000002_reservation_integrity.up.sql' },
+    @{ Version = '000003'; File = 'migrations\000003_vehicle_state_machine.up.sql' },
+    @{ Version = '000004'; File = 'migrations\000004_idempotency_keys.up.sql' },
+    @{ Version = '000005'; File = 'migrations\000005_audit_logs.up.sql' }
+)
+foreach ($m in $migrations) {
+    if ((SqlScalar "SELECT count(*) FROM public.schema_migrations WHERE version='$($m.Version)'") -eq '0') {
+        & $psql @pgArgs -f (Join-Path $PSScriptRoot $m.File)
+        if ($LASTEXITCODE -ne 0) { throw "$($m.Version) basarisiz; veriler korundu." }
+    }
 }
-Write-Output 'Migration surumleri 000001 ve 000002 hazir.'
+Write-Output 'Migration surumleri 000001-000005 hazir.'

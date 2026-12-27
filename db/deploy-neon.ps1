@@ -40,9 +40,17 @@ if($tableCount -eq 0){
 }elseif((Scalar "SELECT to_regclass('public.schema_migrations') IS NOT NULL") -ne 't'){
     throw 'Mevcut bulut semasi var; baseline otomatik kabul edilmedi.'
 }
-if((Scalar "SELECT count(*) FROM schema_migrations WHERE version='000002'") -eq '0'){
-    & $PsqlPath -X -w -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot 'migrations\000002_reservation_integrity.up.sql')
-    if($LASTEXITCODE -ne 0){throw '000002 basarisiz.'}
+$migrations=@(
+    @{Version='000002';File='migrations\000002_reservation_integrity.up.sql'},
+    @{Version='000003';File='migrations\000003_vehicle_state_machine.up.sql'},
+    @{Version='000004';File='migrations\000004_idempotency_keys.up.sql'},
+    @{Version='000005';File='migrations\000005_audit_logs.up.sql'}
+)
+foreach($m in $migrations){
+    if((Scalar "SELECT count(*) FROM schema_migrations WHERE version='$($m.Version)'") -eq '0'){
+        & $PsqlPath -X -w -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot $m.File)
+        if($LASTEXITCODE -ne 0){throw "$($m.Version) basarisiz."}
+    }
 }
 $appFile=Join-Path $SecretsDirectory 'render.env'
 if((Scalar "SELECT count(*) FROM pg_roles WHERE rolname='imaskop_app'") -eq '0'){
@@ -71,6 +79,7 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT CONNECT ON DATABASE imaskop TO imaskop_app;
 GRANT USAGE ON SCHEMA public TO imaskop_app;
 GRANT SELECT,INSERT,UPDATE ON users,companies,vehicles,requests,reservations TO imaskop_app;
+GRANT SELECT,INSERT ON idempotency_keys,audit_logs TO imaskop_app;
 GRANT SELECT ON schema_migrations TO imaskop_app;
 '@
 Write-Output 'Neon imaskop veritabani, SQL migration ve sinirli uygulama rolu hazir.'

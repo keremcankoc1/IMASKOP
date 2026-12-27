@@ -39,6 +39,7 @@ GRANT CONNECT ON DATABASE imaskop TO imaskop_app;
 GRANT USAGE ON SCHEMA public TO imaskop_app;
 -- Yalnızca gerekli işlemler açılır; DELETE, TRUNCATE ve DDL yetkisi verilmez.
 GRANT SELECT, INSERT, UPDATE ON users,companies,vehicles,requests,reservations TO imaskop_app;
+GRANT SELECT, INSERT ON idempotency_keys,audit_logs TO imaskop_app;
 GRANT SELECT ON schema_migrations TO imaskop_app;
 '@
 $grantSql | & $psql @pgArgs -q -f -

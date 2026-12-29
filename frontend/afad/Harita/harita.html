@@ -76,7 +76,9 @@
       // Yalnızca görüntüleme: arama kapalı, noktaları uygulama noktalariGoster() ile gönderir
       document.getElementById("arama").style.display = "none";
       document.getElementById("ipucu").textContent = canli
-        ? "Araç konumları sunucudan canlı olarak gelir; çizgiler aracın son izini gösterir."
+        ? (parametre.get("sim") === "1"
+            ? "Simülasyon: sunucunun ürettiği 3 sanal araç gösterilir; çizgiler son izlerini gösterir."
+            : "Araç konumları sunucudan canlı olarak gelir; çizgiler aracın son izini gösterir.")
         : "Yakınlaştırmak için fare tekerleğini kullanabilirsiniz.";
     }
 

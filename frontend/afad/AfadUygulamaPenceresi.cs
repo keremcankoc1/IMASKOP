@@ -77,8 +77,10 @@ namespace afad
 
             Button btnCanliTakip = Tema.Buton("Canlı Takip", Tema.IkincilButon, 130, 36);
             btnCanliTakip.Click += (s, e) => HaritaPenceresi.CanliTakipAc(this);
+            Button btnCanliSimulasyon = Tema.Buton("Canlı Simülasyon", Tema.IkincilButon, 150, 36);
+            btnCanliSimulasyon.Click += (s, e) => HaritaPenceresi.CanliTakipAc(this, simulasyon: true);
 
-            Tema.UstBarButonlariEkle(pnlUstBar, btnAfadCikis, btnAfadRezervasyonAc, btnCanliTakip);
+            Tema.UstBarButonlariEkle(pnlUstBar, btnAfadCikis, btnAfadRezervasyonAc, btnCanliTakip, btnCanliSimulasyon);
 
             // =========================================================
             // 2. SOL PANEL (TALEP BİLGİLERİ VE REZERVASYON)

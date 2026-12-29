@@ -46,6 +46,7 @@ namespace afad
         private readonly double baslangicEnlem, baslangicBoylam;
         private readonly IReadOnlyList<HaritaNoktasi>? gosterilecek;
         private readonly bool canliMod;
+        private readonly bool simulasyonMod;
         private readonly CancellationTokenSource canliIptal = new();
         private int istekNo;
 
@@ -69,10 +70,12 @@ namespace afad
         }
 
         // Gösterim modu (noktalar verilir) ya da canlı takip modu (canli = true)
-        private HaritaPenceresi(string baslik, string bilgi, IReadOnlyList<HaritaNoktasi>? noktalar, bool canli = false)
+        private HaritaPenceresi(string baslik, string bilgi, IReadOnlyList<HaritaNoktasi>? noktalar,
+                                bool canli = false, bool simulasyon = false)
         {
             gosterilecek = noktalar;
             canliMod = canli;
+            simulasyonMod = simulasyon;
 
             Text = baslik;
             ClientSize = new Size(960, 640);
@@ -128,10 +131,12 @@ namespace afad
             pencere.ShowDialog(sahip);
         }
 
-        // GET /api/vehicles/stream akışındaki araçları haritada canlı olarak izler
-        public static void CanliTakipAc(IWin32Window? sahip)
+        // GET /api/vehicles/stream akışındaki araçları haritada canlı olarak izler.
+        // simulasyon = true: aynı pencere ?mode=sim akışına bağlanır (sunucunun 3 hareketli sanal aracı)
+        public static void CanliTakipAc(IWin32Window? sahip, bool simulasyon = false)
         {
-            using var pencere = new HaritaPenceresi("Canlı Araç Takibi", "Harita yükleniyor...", null, canli: true);
+            using var pencere = new HaritaPenceresi(simulasyon ? "Canlı Simülasyon" : "Canlı Araç Takibi",
+                                                    "Harita yükleniyor...", null, canli: true, simulasyon: simulasyon);
             pencere.ShowDialog(sahip);
         }
 
@@ -171,7 +176,7 @@ namespace afad
                         basladi = true;
                         await CanliDongu();
                     };
-                    tarayici.Source = new Uri($"https://{SanalAdres}/harita.html?mod=canli");
+                    tarayici.Source = new Uri($"https://{SanalAdres}/harita.html?mod=canli{(simulasyonMod ? "&sim=1" : "")}");
                 }
                 else if (gosterilecek == null)
                 {
@@ -210,7 +215,7 @@ namespace afad
                 try
                 {
                     lblSecim.Text = "Canlı konum akışına bağlanılıyor...";
-                    await ApiIstemcisi.CanliKonumlariDinle(PaketiGoster, iptal);
+                    await ApiIstemcisi.CanliKonumlariDinle(PaketiGoster, iptal, simulasyonMod);
                     if (iptal.IsCancellationRequested) return;
                     lblSecim.Text = "Bağlantı kapandı, yeniden bağlanılıyor...";
                 }
@@ -263,7 +268,8 @@ namespace afad
                 renk = Etiketler.AracDurumRengi(k.Status)
             }));
             await tarayici.CoreWebView2.ExecuteScriptAsync($"canliGuncelle({json});");
-            lblSecim.Text = $"● Canlı  ·  {paket.Count} araç  ·  son güncelleme {DateTime.Now:HH:mm:ss}";
+            lblSecim.Text = $"● {(simulasyonMod ? "Simülasyon (sanal araçlar)" : "Canlı")}  ·  {paket.Count} araç  ·  " +
+                            $"son güncelleme {DateTime.Now:HH:mm:ss}";
         }
 
         // Tek nokta: konumu açar; iki nokta: ilk noktadan ikinciye yol tarifi açar

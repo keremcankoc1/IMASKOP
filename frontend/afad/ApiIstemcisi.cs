@@ -235,9 +235,12 @@ namespace afad
         // Sunucu her 2 saniyede bir "data: [...]" satırı gönderir. Her paket geldiğinde geri çağırım çalışır.
         // Bağlantı kesilene ya da iptal edilene kadar döner; adres sunucuda yoksa ApiHatasi fırlatır
         // (eski sunucu "stream" sözcüğünü araç kimliği sanıp 400 invalid_id döndürür, bkz. CanliTakipYokMu).
-        public static async Task CanliKonumlariDinle(Func<List<CanliKonum>, Task> geldi, CancellationToken iptal)
+        // simulasyon = true: ?mode=sim ile veritabanı yerine sunucunun 3 hareketli sanal aracı (tanıtım/deneme için)
+        public static async Task CanliKonumlariDinle(Func<List<CanliKonum>, Task> geldi, CancellationToken iptal,
+                                                     bool simulasyon = false)
         {
-            using var istek = new HttpRequestMessage(HttpMethod.Get, "api/vehicles/stream");
+            using var istek = new HttpRequestMessage(HttpMethod.Get,
+                simulasyon ? "api/vehicles/stream?mode=sim" : "api/vehicles/stream");
             istek.Headers.Accept.ParseAdd("text/event-stream");
             if (Token != null)
                 istek.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);

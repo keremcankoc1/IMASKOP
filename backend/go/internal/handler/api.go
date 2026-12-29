@@ -380,7 +380,8 @@ func (l *limiter) allow(r *http.Request) bool {
 
 func (a *API) streamVehicles(w http.ResponseWriter, r *http.Request) {
 	var u model.User
-	useDB := a.Service != nil && a.Service.Store != nil && a.Service.Store.DB != nil
+	simMode := r.URL.Query().Get("mode") == "sim"
+	useDB := !simMode && a.Service != nil && a.Service.Store != nil && a.Service.Store.DB != nil
 	if a.Service != nil {
 		header := r.Header.Get("Authorization")
 		if !strings.HasPrefix(header, "Bearer ") {

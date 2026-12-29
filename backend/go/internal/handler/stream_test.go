@@ -66,3 +66,35 @@ func TestVehicleStreamRequiresAuth(t *testing.T) {
 		t.Fatalf("expected 401 Unauthorized without bearer token, got %d", resp.StatusCode)
 	}
 }
+
+func TestVehicleStreamSimMode(t *testing.T) {
+	srv := httptest.NewServer((&API{}).Routes())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/vehicles/stream?mode=sim")
+	if err != nil {
+		t.Fatalf("sim stream request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("expected text/event-stream, got %q", ct)
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var batch []service.VehiclePositionEvent
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &batch); err != nil {
+			t.Fatalf("invalid json: %v", err)
+		}
+		if len(batch) != 3 {
+			t.Fatalf("expected 3 simulated vehicles, got %d", len(batch))
+		}
+		return
+	}
+	t.Fatalf("no SSE data event received for mode=sim")
+}

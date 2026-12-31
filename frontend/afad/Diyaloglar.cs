@@ -17,6 +17,7 @@ namespace afad
         public KucukPencere(string baslik, string aciklama, string kaydetMetni)
         {
             Text = baslik;
+            Tema.IkonAyarla(this);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;

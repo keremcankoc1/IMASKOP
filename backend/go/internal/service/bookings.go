@@ -87,7 +87,7 @@ func checkVehicle(ctx context.Context, q repository.Queryer, r model.Request, id
 	if err := q.QueryRowContext(ctx, "SELECT company_id,type,status,passengers FROM vehicles WHERE id=$1 FOR UPDATE", id).Scan(&cid, &typ, &status, &capacity); err != nil {
 		return "", err
 	}
-	if typ != string(r.TypeOfVehicle) || status == "MAINTENANCE" || status == "IN_USE" || status == "EN_ROUTE" || r.Passengers != nil && *r.Passengers > 0 && (capacity == nil || *capacity < *r.Passengers) {
+	if typ != string(r.TypeOfVehicle) || status != string(model.StatusAvailable) || r.Passengers != nil && *r.Passengers > 0 && (capacity == nil || *capacity < *r.Passengers) {
 		return "", Conflict("vehicle_not_eligible")
 	}
 	if end != nil {
@@ -218,7 +218,8 @@ func (s *Service) ReservationAction(ctx context.Context, u model.User, id, actio
 		if err := tx.QueryRowContext(ctx, "SELECT id FROM requests WHERE id=$1 FOR UPDATE", reqID).Scan(&ignore); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM vehicles WHERE id=$1 FOR UPDATE", vehicleID).Scan(&ignore); err != nil {
+		var vehicleStatus model.VehicleStatus
+		if err := tx.QueryRowContext(ctx, "SELECT status FROM vehicles WHERE id=$1 FOR UPDATE", vehicleID).Scan(&vehicleStatus); err != nil {
 			return err
 		}
 		var status, cid, customer string
@@ -243,6 +244,10 @@ func (s *Service) ReservationAction(ctx context.Context, u model.User, id, actio
 		case "confirm":
 			if status != "PENDING" {
 				return Conflict("invalid_reservation_transition")
+			}
+			// Vehicle must still be AVAILABLE when the company approves the request.
+			if vehicleStatus != model.StatusAvailable {
+				return Conflict("vehicle_not_eligible")
 			}
 			query = "UPDATE reservations r SET status='CONFIRMED',confirmed_at=now() WHERE id=$1 RETURNING to_jsonb(r)"
 		case "cancel":
@@ -271,17 +276,33 @@ func (s *Service) ReservationAction(ctx context.Context, u model.User, id, actio
 		}
 		switch action {
 		case "confirm":
-			if _, err = tx.ExecContext(ctx, "UPDATE vehicles SET status='RESERVED' WHERE id=$1 AND status='AVAILABLE'", vehicleID); err != nil {
+			if _, err = tx.ExecContext(ctx, "UPDATE vehicles SET status='RESERVED' WHERE id=$1", vehicleID); err != nil {
+				return err
+			}
+			if err := recordAudit(ctx, tx, u.ID, "VEHICLE_STATUS_CHANGED", "VEHICLE", vehicleID, "Rezervasyon onaylandı", map[string]any{
+				"from":           vehicleStatus,
+				"to":             model.StatusReserved,
+				"reservation_id": id,
+			}); err != nil {
 				return err
 			}
 		case "complete", "cancel":
-			var hasOtherConfirmed bool
-			if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM reservations WHERE vehicle_id=$1 AND status='CONFIRMED')", vehicleID).Scan(&hasOtherConfirmed); err != nil {
-				return err
-			}
-			if !hasOtherConfirmed {
-				if _, err = tx.ExecContext(ctx, "UPDATE vehicles SET status='AVAILABLE' WHERE id=$1 AND status IN ('RESERVED','EN_ROUTE','IN_USE')", vehicleID); err != nil {
+			if status == "CONFIRMED" {
+				var hasOtherConfirmed bool
+				if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM reservations WHERE vehicle_id=$1 AND status='CONFIRMED')", vehicleID).Scan(&hasOtherConfirmed); err != nil {
 					return err
+				}
+				if !hasOtherConfirmed && (vehicleStatus == model.StatusReserved || vehicleStatus == model.StatusEnRoute || vehicleStatus == model.StatusInUse) {
+					if _, err = tx.ExecContext(ctx, "UPDATE vehicles SET status='AVAILABLE' WHERE id=$1", vehicleID); err != nil {
+						return err
+					}
+					if err := recordAudit(ctx, tx, u.ID, "VEHICLE_STATUS_CHANGED", "VEHICLE", vehicleID, "Rezervasyon "+action, map[string]any{
+						"from":           vehicleStatus,
+						"to":             model.StatusAvailable,
+						"reservation_id": id,
+					}); err != nil {
+						return err
+					}
 				}
 			}
 		}

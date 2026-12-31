@@ -341,7 +341,26 @@ namespace afad
 
         private async Task AraclariYukle()
         {
-            araclar = await ApiIstemcisi.AraclariGetir();
+            var aracGorevi = ApiIstemcisi.AraclariGetir();
+            Task<List<Rezervasyon>> rezGorevi = ApiIstemcisi.RezervasyonlariGetir();
+            araclar = await aracGorevi;
+
+            try
+            {
+                var rezervasyonlar = await rezGorevi;
+                int bekleyenSayisi = rezervasyonlar.Count(r => r.Status == "PENDING");
+                string yeniMetin = bekleyenSayisi > 0 ? $"Gelen Talepler ({bekleyenSayisi})" : "Gelen Talepler";
+                if (btnFirmaRezervasyonAc.Text != yeniMetin)
+                {
+                    btnFirmaRezervasyonAc.Text = yeniMetin;
+                    Size olcu = TextRenderer.MeasureText(yeniMetin, btnFirmaRezervasyonAc.Font);
+                    btnFirmaRezervasyonAc.Width = Math.Max(148, olcu.Width + 28);
+                }
+            }
+            catch
+            {
+            }
+
             Guid? seciliId = TabloSecimi.SeciliId(dgvFirmaStok);
 
             aracTablosu.Rows.Clear();

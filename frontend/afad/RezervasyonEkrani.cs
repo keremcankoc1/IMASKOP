@@ -27,7 +27,9 @@ namespace afad
         private Label lblKonum = null!;
         private Label lblZaman = null!;
         private DurumRozeti rozetDurum = null!;
+        private DurumRozeti rozetAracDurum = null!;
         private Label lblDurumBos = null!;
+        protected Label LblDurumNotu = null!;
         private bool konumGosterilsin;
         private Button btnHaritada = null!;
 
@@ -54,44 +56,54 @@ namespace afad
             const int x = 16;
             const int w = 314;
 
-            YuvarlakPanel pnlDetay = Tema.Kart(x, 10, w, 240, Tema.YuzeyIkincil);
+            YuvarlakPanel pnlDetay = Tema.Kart(x, 8, w, 240, Tema.YuzeyIkincil);
             pnlDetay.KoseYaricapi = 10;
-            int dy = 11;
+            int dy = 9;
             Label d1 = Tema.DetayBasligi("REZERVASYON NO", dy);
-            lblNo = Tema.DetayDegeri("Seçim yapılmadı", d1.Bottom + 1, w - 28);
-            dy = lblNo.Bottom + 6;
+            lblNo = Tema.DetayDegeri("Seçim yapılmadı", d1.Bottom, w - 28);
+            dy = lblNo.Bottom + 4;
             Label d2 = Tema.DetayBasligi("ARAÇ", dy);
-            lblArac = Tema.DetayDegeri("-", d2.Bottom + 1, w - 28);
-            dy = lblArac.Bottom + 6;
+            lblArac = Tema.DetayDegeri("-", d2.Bottom, w - 28);
+            dy = lblArac.Bottom + 4;
             Label d3 = Tema.DetayBasligi("SEVK KONUMU", dy);
-            lblKonum = Tema.DetayDegeri("-", d3.Bottom + 1, w - 28);
-            dy = lblKonum.Bottom + 6;
+            lblKonum = Tema.DetayDegeri("-", d3.Bottom, w - 28);
+            dy = lblKonum.Bottom + 4;
             Label d4 = Tema.DetayBasligi("GÖREV ZAMANI", dy);
-            lblZaman = Tema.DetayDegeri("-", d4.Bottom + 1, w - 28);
-            dy = lblZaman.Bottom + 6;
-            Label d5 = Tema.DetayBasligi("DURUM", dy);
+            lblZaman = Tema.DetayDegeri("-", d4.Bottom, w - 28);
+            dy = lblZaman.Bottom + 4;
+            Label d5 = Tema.DetayBasligi("TALEP / ARAÇ DURUMU", dy);
             rozetDurum = new DurumRozeti { Location = new Point(14, d5.Bottom + 3), Height = 24, Visible = false };
+            rozetAracDurum = new DurumRozeti { Location = new Point(14, d5.Bottom + 3), Height = 24, Visible = false };
             lblDurumBos = Tema.DetayDegeri("-", d5.Bottom + 2, w - 28);
-            pnlDetay.Controls.AddRange(new Control[] { d1, lblNo, d2, lblArac, d3, lblKonum, d4, lblZaman, d5, rozetDurum, lblDurumBos });
-            pnlDetay.Height = Math.Max(rozetDurum.Bottom, lblDurumBos.Bottom) + 12;
+            LblDurumNotu = new Label
+            {
+                Text = "",
+                ForeColor = Tema.MetinSoluk,
+                BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 8.1F),
+                Location = new Point(14, Math.Max(rozetDurum.Bottom, lblDurumBos.Bottom) + 5),
+                Size = new Size(w - 28, 32)
+            };
+            pnlDetay.Controls.AddRange(new Control[] { d1, lblNo, d2, lblArac, d3, lblKonum, d4, lblZaman, d5, rozetDurum, rozetAracDurum, lblDurumBos, LblDurumNotu });
+            pnlDetay.Height = LblDurumNotu.Bottom + 7;
             pnlSol.Controls.Add(pnlDetay);
 
-            var lblIslem = Tema.BolumBasligi("Seçili Kayıt İşlemleri", x, pnlDetay.Bottom + 12);
+            var lblIslem = Tema.BolumBasligi("Seçili Kayıt İşlemleri", x, pnlDetay.Bottom + 10);
             pnlSol.Controls.Add(lblIslem);
-            btnHaritada = Tema.Buton("Konumları Haritada Göster", Tema.IkincilButon, w, 36);
+            btnHaritada = Tema.Buton("Konumları Haritada Göster", Tema.IkincilButon, w, 34);
             btnHaritada.Click += (s, e) => SeciliKonumlariGoster();
 
-            int y = lblIslem.Bottom + 8;
+            int y = lblIslem.Bottom + 7;
             foreach (Button btn in islemButonlari.Append(btnHaritada))
             {
                 btn.Width = w;
-                btn.Height = Math.Min(btn.Height, 36);
+                btn.Height = Math.Min(btn.Height, 34);
                 btn.Location = new Point(x, y);
                 pnlSol.Controls.Add(btn);
-                y = btn.Bottom + 7;
+                y = btn.Bottom + 6;
             }
 
-            YuvarlakPanel pnlBilgi = Tema.Kart(x, y + 6, w, 58, Tema.AnaVurguYumusak);
+            YuvarlakPanel pnlBilgi = Tema.Kart(x, y + 4, w, 46, Tema.AnaVurguYumusak);
             pnlBilgi.KenarlikRengi = Tema.AnaVurguKenarlik;
             pnlBilgi.KoseYaricapi = 10;
             Label lblBilgiNot = new Label
@@ -99,15 +111,15 @@ namespace afad
                 Text = bilgiNotu,
                 ForeColor = Color.FromArgb(30, 64, 175),
                 BackColor = Color.Transparent,
-                Font = new Font("Segoe UI", 8.3F),
-                Location = new Point(12, 10),
+                Font = new Font("Segoe UI", 8.1F),
+                Location = new Point(12, 8),
                 MaximumSize = new Size(w - 24, 0),
                 AutoSize = true
             };
             pnlBilgi.Controls.Add(lblBilgiNot);
-            pnlBilgi.Height = Math.Max(46, lblBilgiNot.Bottom + 10);
+            pnlBilgi.Height = Math.Max(40, lblBilgiNot.Bottom + 8);
             pnlSol.Controls.Add(pnlBilgi);
-            pnlSol.AutoScrollMargin = new Size(0, 12);
+            pnlSol.AutoScrollMargin = new Size(0, 10);
 
             // 3. SAĞ ALAN (4'LÜ KPI ŞERİDİ + YÜZEN TABLO KARTI)
             Panel pnlSag = new Panel
@@ -191,6 +203,7 @@ namespace afad
             tablo.Columns.Add("Sevk Konumu", typeof(string));
             tablo.Columns.Add("Başlangıç", typeof(string));
             tablo.Columns.Add("Bitiş", typeof(string));
+            tablo.Columns.Add("Araç Durumu", typeof(string));
             tablo.Columns.Add("Durum", typeof(string));
         }
 
@@ -224,6 +237,7 @@ namespace afad
                 satir["Sevk Konumu"] = SevkKoordinati(r) is (double enlem, double boylam) ? Sehirler.Adi(enlem, boylam) : "-";
                 satir["Başlangıç"] = Etiketler.Zaman(r.StartAt);
                 satir["Bitiş"] = Etiketler.Zaman(r.EndAt);
+                satir["Araç Durumu"] = arac != null ? Etiketler.AracDurumu(arac.Status) : "-";
                 satir["Durum"] = Etiketler.RezervasyonDurumu(r.Status);
                 tablo.Rows.Add(satir);
             }
@@ -267,15 +281,19 @@ namespace afad
             return id == null ? null : Rezervasyonlar.FirstOrDefault(r => r.Id == id);
         }
 
+        protected Arac? SeciliArac(Rezervasyon? r) =>
+            r != null && Araclar.TryGetValue(r.VehicleId, out Arac? a) ? a : null;
+
         protected void SecimiGoster()
         {
             Rezervasyon? r = SeciliRezervasyon();
+            Arac? arac = SeciliArac(r);
             if (r != null)
             {
                 lblNo.Text = Etiketler.KisaNo(r.Id);
                 string firma = FirmaAdlari.TryGetValue(r.CompanyId, out string? ad) ? " · " + ad : "";
-                lblArac.Text = Araclar.TryGetValue(r.VehicleId, out Arac? a)
-                    ? $"{Etiketler.AracTuru(a.Type)} · {Etiketler.AracAdi(a)}{firma}"
+                lblArac.Text = arac != null
+                    ? $"{Etiketler.AracTuru(arac.Type)} · {Etiketler.AracAdi(arac)}{firma}"
                     : "-";
                 lblKonum.Text = SevkKoordinati(r) is (double enlem, double boylam)
                     ? $"{Sehirler.Adi(enlem, boylam)}  ({HaritaPenceresi.KoordinatMetni(enlem, boylam)})"
@@ -287,6 +305,19 @@ namespace afad
                 rozetDurum.StilAyarla(durumAd, zemin, yazi, kenar, nokta);
                 rozetDurum.Visible = true;
                 lblDurumBos.Visible = false;
+
+                if (arac != null)
+                {
+                    string aracDurumAd = Etiketler.AracDurumu(arac.Status);
+                    var (az, ay, ak, an) = Etiketler.DurumRozetStili(aracDurumAd);
+                    rozetAracDurum.StilAyarla(aracDurumAd, az, ay, ak, an);
+                    rozetAracDurum.Location = new Point(rozetDurum.Right + 6, rozetDurum.Top);
+                    rozetAracDurum.Visible = true;
+                }
+                else
+                {
+                    rozetAracDurum.Visible = false;
+                }
             }
             else
             {
@@ -295,7 +326,9 @@ namespace afad
                 lblKonum.Text = "-";
                 lblZaman.Text = "-";
                 rozetDurum.Visible = false;
+                rozetAracDurum.Visible = false;
                 lblDurumBos.Visible = true;
+                LblDurumNotu.Text = "";
             }
 
             Tema.ButonDurumu(btnHaritada, r != null && (AracinKonumu(r) != null || SevkKoordinati(r) != null));

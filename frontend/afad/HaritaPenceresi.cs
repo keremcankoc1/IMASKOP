@@ -89,6 +89,7 @@ namespace afad
             canliMod = canli;
 
             Text = baslik;
+            Tema.IkonAyarla(this);
             ClientSize = canli ? new Size(1120, 700) : new Size(960, 640);
             MinimumSize = new Size(900, 520);
             StartPosition = FormStartPosition.CenterParent;

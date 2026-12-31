@@ -181,7 +181,7 @@ namespace afad
             pnlSol.Controls.Add(pnlSeciliArac);
             y = pnlSeciliArac.Bottom + 12;
 
-            btnSevkEmri = Tema.Buton("Talebi Oluştur ve Aracı Rezerve Et", Tema.AnaVurgu, w, 40);
+            btnSevkEmri = Tema.Buton("Firmaya Sevk Talebi Gönder", Tema.AnaVurgu, w, 40);
             btnSevkEmri.Location = new Point(x, y);
             btnSevkEmri.Click += button1_Click;
             pnlSol.Controls.Add(btnSevkEmri);
@@ -380,7 +380,7 @@ namespace afad
         }
 
         private static bool SevkeUygunMu(Arac arac) =>
-            arac.Status is not ("MAINTENANCE" or "IN_USE" or "EN_ROUTE");
+            arac.Status == "AVAILABLE";
 
         private void DgwFirmaStoklari_SelectionChanged(object? sender, EventArgs e)
         {
@@ -422,12 +422,12 @@ namespace afad
             Arac? arac = SeciliArac();
             if (arac == null)
             {
-                Tema.Uyari("Lütfen listeden rezerve edilecek aracı seçiniz.");
+                Tema.Uyari("Lütfen listeden talep gönderilecek aracı seçiniz.");
                 return;
             }
             if (!SevkeUygunMu(arac))
             {
-                Tema.Uyari($"{arac.Plate} plakalı araç şu an “{Etiketler.AracDurumu(arac.Status)}” durumunda olduğu için sevk edilemez.");
+                Tema.Uyari($"{arac.Plate} plakalı araç şu an “{Etiketler.AracDurumu(arac.Status)}” durumunda olduğu için sevk talebi gönderilemez.\nYalnızca “Müsait” durumdaki araçlara talep atılabilir.");
                 return;
             }
             if (Bitis <= Baslangic)
@@ -436,39 +436,53 @@ namespace afad
                 return;
             }
 
-            string konum = Sehirler.Adi((double)nudEnlem.Value, (double)nudBoylam.Value);
+            double hedefEnlem = (double)nudEnlem.Value;
+            double hedefBoylam = (double)nudBoylam.Value;
+            string konum = Sehirler.Adi(hedefEnlem, hedefBoylam);
             DialogResult onay = MessageBox.Show(
-                $"{Etiketler.AracAdi(arac)} ({Etiketler.AracTuru(arac.Type)}) aracı\n" +
-                $"{konum} konumuna, {Etiketler.Zaman(Baslangic)} - {Etiketler.Zaman(Bitis)} arası için rezerve edilsin mi?\n\n" +
-                "Rezervasyon, araç sahibi firmanın onayına gönderilecektir.",
-                "Rezervasyon Onayı", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                $"{Etiketler.AracAdi(arac)} ({Etiketler.AracTuru(arac.Type)}) aracı için\n" +
+                $"{konum} ({HaritaPenceresi.KoordinatMetni(hedefEnlem, hedefBoylam)}) konumuna,\n" +
+                $"{Etiketler.Zaman(Baslangic)} - {Etiketler.Zaman(Bitis)} aralığında sevk talebi gönderilsin mi?\n\n" +
+                "Talep araç sahibi firmanın onay ekranına düşecektir.",
+                "Sevk Talebi Onayı", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (onay != DialogResult.Yes) return;
 
             bool basarili = await IslemYap(btnSevkEmri, async () =>
             {
+                // 1. Hedef konumun Türkiye sınırları içinde olduğunu doğrula
+                string? hedefIl = await IlBulucu.IlBul(hedefEnlem, hedefBoylam);
+                if (hedefIl == null)
+                    throw new InvalidOperationException("Seçilen sevk konumu Türkiye sınırları dışında. Lütfen Türkiye içinde bir konum seçiniz.");
+
+                // 2. Talebi açmadan önce backend'den aracın güncel durumunu canlı doğrula (yetim talep oluşmasın)
+                Arac guncelArac = await ApiIstemcisi.AracGetir(arac.Id);
+                if (!SevkeUygunMu(guncelArac))
+                    throw new InvalidOperationException(
+                        $"{guncelArac.Plate} plakalı araç şu an “{Etiketler.AracDurumu(guncelArac.Status)}” durumunda olduğu için talep gönderilemedi.");
+
                 Talep talep = await ApiIstemcisi.TalepOlustur(new TalepGirdisi
                 {
-                    PickUpLat = (double)nudEnlem.Value,
-                    PickUpLon = (double)nudBoylam.Value,
-                    VehicleType = arac.Type,
+                    PickUpLat = hedefEnlem,
+                    PickUpLon = hedefBoylam,
+                    VehicleType = guncelArac.Type,
                     StartAt = Baslangic,
                     EndAt = Bitis
                 });
 
-                await ApiIstemcisi.TalebiEslestir(talep.Id, arac.Id);
+                await ApiIstemcisi.TalebiEslestir(talep.Id, guncelArac.Id);
                 string tekrarAnahtari = Guid.NewGuid().ToString();
                 try
                 {
-                    await ApiIstemcisi.RezervasyonOlustur(talep.Id, arac.Id, tekrarAnahtari);
+                    await ApiIstemcisi.RezervasyonOlustur(talep.Id, guncelArac.Id, tekrarAnahtari);
                 }
                 catch (ApiHatasi h) when (h.Kod is "baglanti_zaman_asimi" or "baglanti_yok")
                 {
-                    await ApiIstemcisi.RezervasyonOlustur(talep.Id, arac.Id, tekrarAnahtari);
+                    await ApiIstemcisi.RezervasyonOlustur(talep.Id, guncelArac.Id, tekrarAnahtari);
                 }
             });
 
             if (basarili)
-                Tema.Bilgi($"{arac.Plate} plakalı araç rezerve edildi. Firma onayladığında Rezervasyonlar ekranında durumu güncellenecektir.");
+                Tema.Bilgi($"{arac.Plate} plakalı araç için sevk talebi firmaya gönderildi.\nFirma onaylayıp sevk ettiğinde aracın durumu Rezervasyonlar ve Canlı Takip ekranlarında güncellenecektir.");
 
             await VerileriYenile();
         }

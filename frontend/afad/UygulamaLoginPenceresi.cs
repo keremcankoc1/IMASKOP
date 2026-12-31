@@ -22,6 +22,7 @@ namespace afad
             Controls.Clear();
 
             Text = "IMASKOP - Sisteme Giriş";
+            Tema.IkonAyarla(this);
             ClientSize = new Size(468, 576);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -43,14 +44,29 @@ namespace afad
             };
             Controls.Add(pnlKart);
 
-            // Overlay tarzı #F8FAFC üst başlık şeridi
+            // Overlay tarzı #F8FAFC üst başlık şeridi + AFAD renkli İMASKOP logosu
+            int baslikSol = 28;
+            if (Tema.UygulamaLogosu != null)
+            {
+                var picLogo = new PictureBox
+                {
+                    Image = Tema.UygulamaLogosu,
+                    SizeMode = PictureBoxSizeMode.Zoom,
+                    Location = new Point(26, 20),
+                    Size = new Size(44, 44),
+                    BackColor = Color.Transparent
+                };
+                pnlKart.Controls.Add(picLogo);
+                baslikSol = picLogo.Right + 12;
+            }
+
             var lblMarka = new Label
             {
                 Text = "IMASKOP",
                 ForeColor = Tema.MetinAna,
                 Font = new Font("Segoe UI Semibold", 16.5F, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(28, 17),
+                Location = new Point(baslikSol, 16),
                 BackColor = Color.Transparent
             };
             pnlKart.Controls.Add(lblMarka);
@@ -64,9 +80,9 @@ namespace afad
             {
                 Text = "Araç Sevk, Canlı Takip ve Rezervasyon Sistemi",
                 ForeColor = Tema.MetinSoluk,
-                Font = new Font("Segoe UI", 8.8F),
+                Font = new Font("Segoe UI", 8.6F),
                 AutoSize = true,
-                Location = new Point(29, 53),
+                Location = new Point(baslikSol + 1, 52),
                 BackColor = Color.Transparent
             });
 

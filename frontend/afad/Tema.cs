@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows.Forms;
@@ -472,10 +473,44 @@ namespace afad
 
         private static bool AcikRenkMi(Color c) => (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 175;
 
+        private static readonly Lazy<Icon?> uygulamaIkonu = new(IkonuYukle);
+        private static readonly Lazy<Image?> uygulamaLogosu = new(LogoyuYukle);
+
+        public static Icon? UygulamaIkonu => uygulamaIkonu.Value;
+        public static Image? UygulamaLogosu => uygulamaLogosu.Value;
+
+        private static Icon? IkonuYukle()
+        {
+            try
+            {
+                using Stream? s = typeof(Tema).Assembly.GetManifestResourceStream("afad.Assets.imaskop.ico");
+                if (s != null) return new Icon(s);
+            }
+            catch { }
+            return null;
+        }
+
+        private static Image? LogoyuYukle()
+        {
+            try
+            {
+                using Stream? s = typeof(Tema).Assembly.GetManifestResourceStream("afad.Assets.imaskop-logo.png");
+                if (s != null) return Image.FromStream(s);
+            }
+            catch { }
+            return null;
+        }
+
+        public static void IkonAyarla(Form form)
+        {
+            if (UygulamaIkonu != null) form.Icon = UygulamaIkonu;
+        }
+
         public static void FormuHazirla(Form form, string baslik)
         {
             form.Controls.Clear();
             form.Text = baslik;
+            IkonAyarla(form);
             form.Size = new Size(1340, 810);
             form.MinimumSize = new Size(1120, 680);
             form.StartPosition = FormStartPosition.CenterScreen;
@@ -925,23 +960,25 @@ namespace afad
         private static void SutunOranlariniAyarla(DataGridView dgv)
         {
             bool rezervasyonTablosu = dgv.Columns.Contains("Rezervasyon No");
+            bool firmaSutunuVar = dgv.Columns.Contains("Firma");
             foreach (DataGridViewColumn col in dgv.Columns)
             {
                 switch (col.Name)
                 {
-                    case "Plaka": col.FillWeight = rezervasyonTablosu ? 98 : 114; break;
-                    case "Firma": col.FillWeight = 132; break;
-                    case "Araç Türü": col.FillWeight = 88; break;
+                    case "Plaka": col.FillWeight = rezervasyonTablosu ? (firmaSutunuVar ? 98 : 96) : 114; break;
+                    case "Firma": col.FillWeight = rezervasyonTablosu ? 96 : 132; break;
+                    case "Araç Türü": col.FillWeight = rezervasyonTablosu ? 78 : 88; break;
                     case "Marka / Model": col.FillWeight = 128; break;
                     case "Yıl": col.FillWeight = 52; break;
                     case "Kapasite (kişi)": col.HeaderText = "Kişi"; col.FillWeight = 52; break;
                     case "Konum": col.FillWeight = 94; break;
                     case "Uzaklık (km)": col.HeaderText = "Mesafe"; col.FillWeight = 72; break;
-                    case "Rezervasyon No": col.HeaderText = "Talep No"; col.FillWeight = 82; break;
-                    case "Sevk Konumu": col.FillWeight = 104; break;
-                    case "Başlangıç": col.FillWeight = 128; break;
-                    case "Bitiş": col.FillWeight = 128; break;
-                    case "Durum": col.FillWeight = rezervasyonTablosu ? 156 : 112; break;
+                    case "Rezervasyon No": col.HeaderText = "No"; col.FillWeight = 66; break;
+                    case "Sevk Konumu": col.FillWeight = firmaSutunuVar ? 80 : 88; break;
+                    case "Başlangıç": col.FillWeight = firmaSutunuVar ? 98 : 104; break;
+                    case "Bitiş": col.FillWeight = firmaSutunuVar ? 98 : 104; break;
+                    case "Araç Durumu": col.HeaderText = "Araç"; col.FillWeight = 108; break;
+                    case "Durum": col.FillWeight = rezervasyonTablosu ? (firmaSutunuVar ? 142 : 158) : 112; break;
                 }
             }
         }
@@ -949,10 +986,11 @@ namespace afad
         private static void DurumRozetiHucreCiz(object? sender, DataGridViewCellPaintingEventArgs e)
         {
             if (sender is not DataGridView dgv || e.RowIndex < 0 || e.ColumnIndex < 0) return;
-            if (dgv.Columns[e.ColumnIndex].Name != "Durum") return;
+            string sutun = dgv.Columns[e.ColumnIndex].Name;
+            if (sutun != "Durum" && sutun != "Araç Durumu") return;
 
             string metin = e.FormattedValue?.ToString() ?? "";
-            if (string.IsNullOrEmpty(metin)) return;
+            if (string.IsNullOrEmpty(metin) || metin == "-") return;
 
             e.PaintBackground(e.CellBounds, true);
 

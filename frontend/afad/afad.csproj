@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Assets\imaskop.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +19,8 @@
     <EmbeddedResource Include="Harita\harita.html" LogicalName="afad.Harita.harita.html" />
     <EmbeddedResource Include="Harita\leaflet.js" LogicalName="afad.Harita.leaflet.js" />
     <EmbeddedResource Include="Harita\leaflet.css" LogicalName="afad.Harita.leaflet.css" />
+    <EmbeddedResource Include="Assets\imaskop.ico" LogicalName="afad.Assets.imaskop.ico" />
+    <EmbeddedResource Include="Assets\imaskop-logo.png" LogicalName="afad.Assets.imaskop-logo.png" />
     <None Include="Harita\LEAFLET-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

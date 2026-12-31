@@ -218,7 +218,7 @@ func (s *Service) Vehicles(ctx context.Context, u model.User, f VehicleFilter) (
 		return nil, Bad("invalid_time_range")
 	}
 	// Company accounts see their fleet; AFAD/admin can browse all companies.
-	return repository.Many(ctx, s.Store.DB, "SELECT "+repository.VehicleJSON+" FROM vehicles v JOIN companies c ON c.id=v.company_id WHERE ($1='' OR v.type=$1) AND ($2=0 OR v.passengers >= $2) AND ($3::numeric=0 OR v.cargo_kg >= $3) AND ($4::timestamptz IS NULL OR (v.status NOT IN ('MAINTENANCE','IN_USE','EN_ROUTE') AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.vehicle_id=v.id AND r.status IN ('PENDING','CONFIRMED') AND tstzrange(r.start_at,r.end_at,'[)') && tstzrange($4,$5,'[)')))) AND ($6 <> 'COMPANY' OR c.owner_id=$7) AND ($8='' OR v.company_id::text=$8) ORDER BY v.created_at DESC LIMIT 200", f.Type, f.Passengers, f.CargoKg, f.Start, f.End, u.Role, u.ID, f.CompanyID)
+	return repository.Many(ctx, s.Store.DB, "SELECT "+repository.VehicleJSON+" FROM vehicles v JOIN companies c ON c.id=v.company_id WHERE ($1='' OR v.type=$1) AND ($2=0 OR v.passengers >= $2) AND ($3::numeric=0 OR v.cargo_kg >= $3) AND ($4::timestamptz IS NULL OR (v.status = 'AVAILABLE' AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.vehicle_id=v.id AND r.status IN ('PENDING','CONFIRMED') AND tstzrange(r.start_at,r.end_at,'[)') && tstzrange($4,$5,'[)')))) AND ($6 <> 'COMPANY' OR c.owner_id=$7) AND ($8='' OR v.company_id::text=$8) ORDER BY v.created_at DESC LIMIT 200", f.Type, f.Passengers, f.CargoKg, f.Start, f.End, u.Role, u.ID, f.CompanyID)
 }
 func (s *Service) Vehicle(ctx context.Context, u model.User, id string) (json.RawMessage, error) {
 	if u.Role == model.RoleCompany {

@@ -364,7 +364,7 @@ namespace afad
                 case "invalid_request": return "Talep bilgileri geçersiz. Konum, araç türü ve tarihleri kontrol ediniz.";
                 case "invalid_time_range": return "Bitiş zamanı başlangıçtan sonra olmalıdır.";
                 case "reservation_overlap": return "Seçilen araç bu tarihlerde başka bir rezervasyonda. Listeyi yenileyip başka bir araç seçiniz.";
-                case "vehicle_not_eligible": return "Seçilen araç bu talep için uygun değil (tür, durum veya kapasite uyuşmuyor).";
+                case "vehicle_not_eligible": return "Seçilen araç bu işlem için uygun değil (araç müsait değil, bakımda/yolda/rezerve veya tür/kapasite uyuşmuyor).";
                 case "request_not_open": return "Bu talep artık açık değil.";
                 case "request_must_match_vehicle": return "Talep ile araç eşleştirilemedi.";
                 case "invalid_reservation_transition": return "Rezervasyonun mevcut durumunda bu işlem yapılamaz. Liste güncellenmiş olabilir.";

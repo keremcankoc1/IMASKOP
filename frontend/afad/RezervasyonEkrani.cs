@@ -9,15 +9,13 @@ using System.Windows.Forms;
 namespace afad
 {
     // AFAD ve firma rezervasyon ekranlarının ortak iskeleti:
-    // GET /api/reservations listesi, durum filtresi, detay kartı ve otomatik yenileme.
-    // Hangi işlem butonlarının görüneceğini türeyen pencere belirler.
+    // GET /api/reservations listesi, 4'lü KPI özet şeridi, overlay tarzı detay kartı ve otomatik yenileme.
     public class RezervasyonEkrani : UygulamaFormu
     {
         protected DataGridView Liste = null!;
         protected List<Rezervasyon> Rezervasyonlar = new();
         protected Dictionary<Guid, Arac> Araclar = new();
         protected Dictionary<Guid, Talep> Talepler = new();
-        // AFAD ekranında firma adları için (GET /api/companies; eski sunucuda boş kalır)
         protected Dictionary<Guid, string> FirmaAdlari = new();
 
         private readonly DataTable tablo = new();
@@ -28,11 +26,16 @@ namespace afad
         private Label lblArac = null!;
         private Label lblKonum = null!;
         private Label lblZaman = null!;
-        private Label lblDurum = null!;
+        private DurumRozeti rozetDurum = null!;
+        private Label lblDurumBos = null!;
         private bool konumGosterilsin;
         private Button btnHaritada = null!;
 
-        // Sevk konumu yalnızca talebi görebilen AFAD hesabında bilinir (firma talepleri okuyamaz)
+        private OzetKarti kartToplam = null!;
+        private OzetKarti kartBekleyen = null!;
+        private OzetKarti kartOnayli = null!;
+        private OzetKarti kartTamamlanan = null!;
+
         protected void EkraniKur(string pencereBasligi, string ustBarBasligi, Button[] ustButonlar,
                                  string tabloBasligi, Button[] islemButonlari, string bilgiNotu, bool sevkKonumuGoster)
         {
@@ -42,71 +45,99 @@ namespace afad
 
             // 1. ÜST BAR
             Panel pnlUstBar = Tema.UstBarOlustur(ustBarBasligi);
-            Tema.UstBarButonlariEkle(pnlUstBar, ustButonlar);
+            Button btnCanliTakip = Tema.YumusakButon("Canlı Takip", Tema.AnaVurguYumusak, Tema.AnaVurgu, Tema.AnaVurguKenarlik, 128, 36);
+            btnCanliTakip.Click += (s, e) => HaritaPenceresi.CanliTakipAc(this);
+            Tema.UstBarButonlariEkle(pnlUstBar, ustButonlar.Append(btnCanliTakip).ToArray());
 
-            // 2. SOL PANEL (DETAY KARTI VE İŞLEMLER)
-            Panel pnlSol = Tema.SolPanelOlustur("Rezervasyon İşlemleri");
+            // 2. SOL YÜZEN KART (DETAY KARTI VE İŞLEMLER — DİNAMİK DİKEY YERLEŞİM)
+            Panel pnlSolDis = Tema.SolKartOlustur("Rezervasyon İşlemleri", "Seçili kaydın detayları ve durum akışı", out Panel pnlSol, 376);
+            const int x = 16;
+            const int w = 314;
 
-            Panel pnlDetay = new Panel
-            {
-                Location = new Point(20, 54),
-                Size = new Size(278, 236),
-                BackColor = Tema.ArkaPlan
-            };
-            pnlDetay.Controls.Add(Tema.DetayBasligi("Rezervasyon No:", 12));
-            lblNo = Tema.DetayDegeri("Seçim yapılmadı", 30);
-            pnlDetay.Controls.Add(Tema.DetayBasligi("Araç:", 56));
-            lblArac = Tema.DetayDegeri("-", 74);
-            pnlDetay.Controls.Add(Tema.DetayBasligi("Sevk Konumu:", 100));
-            lblKonum = Tema.DetayDegeri("-", 118);
-            pnlDetay.Controls.Add(Tema.DetayBasligi("Görev Zamanı:", 144));
-            lblZaman = Tema.DetayDegeri("-", 162);
-            // Durum da diğer alanlar gibi başlığın altında: yan yana konunca yüksek DPI'da başlıkla üst üste biniyordu
-            pnlDetay.Controls.Add(Tema.DetayBasligi("Durum:", 188));
-            lblDurum = Tema.DetayDegeri("-", 206);
-            pnlDetay.Controls.AddRange(new Control[] { lblNo, lblArac, lblKonum, lblZaman, lblDurum });
+            YuvarlakPanel pnlDetay = Tema.Kart(x, 10, w, 240, Tema.YuzeyIkincil);
+            pnlDetay.KoseYaricapi = 10;
+            int dy = 11;
+            Label d1 = Tema.DetayBasligi("REZERVASYON NO", dy);
+            lblNo = Tema.DetayDegeri("Seçim yapılmadı", d1.Bottom + 1, w - 28);
+            dy = lblNo.Bottom + 6;
+            Label d2 = Tema.DetayBasligi("ARAÇ", dy);
+            lblArac = Tema.DetayDegeri("-", d2.Bottom + 1, w - 28);
+            dy = lblArac.Bottom + 6;
+            Label d3 = Tema.DetayBasligi("SEVK KONUMU", dy);
+            lblKonum = Tema.DetayDegeri("-", d3.Bottom + 1, w - 28);
+            dy = lblKonum.Bottom + 6;
+            Label d4 = Tema.DetayBasligi("GÖREV ZAMANI", dy);
+            lblZaman = Tema.DetayDegeri("-", d4.Bottom + 1, w - 28);
+            dy = lblZaman.Bottom + 6;
+            Label d5 = Tema.DetayBasligi("DURUM", dy);
+            rozetDurum = new DurumRozeti { Location = new Point(14, d5.Bottom + 3), Height = 24, Visible = false };
+            lblDurumBos = Tema.DetayDegeri("-", d5.Bottom + 2, w - 28);
+            pnlDetay.Controls.AddRange(new Control[] { d1, lblNo, d2, lblArac, d3, lblKonum, d4, lblZaman, d5, rozetDurum, lblDurumBos });
+            pnlDetay.Height = Math.Max(rozetDurum.Bottom, lblDurumBos.Bottom) + 12;
             pnlSol.Controls.Add(pnlDetay);
 
-            pnlSol.Controls.Add(Tema.AlanBasligi("Seçili Kayıt Üzerinde İşlem Yap:", 20, 304));
-            btnHaritada = Tema.Buton("Konumları Haritada Göster", Tema.IkincilButon, 278, 40);
+            var lblIslem = Tema.BolumBasligi("Seçili Kayıt İşlemleri", x, pnlDetay.Bottom + 12);
+            pnlSol.Controls.Add(lblIslem);
+            btnHaritada = Tema.Buton("Konumları Haritada Göster", Tema.IkincilButon, w, 36);
             btnHaritada.Click += (s, e) => SeciliKonumlariGoster();
-            int y = 330;
+
+            int y = lblIslem.Bottom + 8;
             foreach (Button btn in islemButonlari.Append(btnHaritada))
             {
-                btn.Location = new Point(20, y);
+                btn.Width = w;
+                btn.Height = Math.Min(btn.Height, 36);
+                btn.Location = new Point(x, y);
                 pnlSol.Controls.Add(btn);
-                y += 46;
+                y = btn.Bottom + 7;
             }
 
-            pnlSol.Controls.Add(new Label
+            YuvarlakPanel pnlBilgi = Tema.Kart(x, y + 6, w, 58, Tema.AnaVurguYumusak);
+            pnlBilgi.KenarlikRengi = Tema.AnaVurguKenarlik;
+            pnlBilgi.KoseYaricapi = 10;
+            Label lblBilgiNot = new Label
             {
                 Text = bilgiNotu,
-                ForeColor = Tema.MetinSoluk,
-                Font = new Font("Segoe UI", 8.5F),
-                Location = new Point(20, y + 4),
-                Size = new Size(278, 60)
-            });
+                ForeColor = Color.FromArgb(30, 64, 175),
+                BackColor = Color.Transparent,
+                Font = new Font("Segoe UI", 8.3F),
+                Location = new Point(12, 10),
+                MaximumSize = new Size(w - 24, 0),
+                AutoSize = true
+            };
+            pnlBilgi.Controls.Add(lblBilgiNot);
+            pnlBilgi.Height = Math.Max(46, lblBilgiNot.Bottom + 10);
+            pnlSol.Controls.Add(pnlBilgi);
+            pnlSol.AutoScrollMargin = new Size(0, 12);
 
-            // 3. SAĞ PANEL (LİSTE)
+            // 3. SAĞ ALAN (4'LÜ KPI ŞERİDİ + YÜZEN TABLO KARTI)
             Panel pnlSag = new Panel
             {
                 Dock = DockStyle.Fill,
-                Padding = new Padding(24, 18, 24, 8),
+                Padding = new Padding(10, 16, 18, 10),
                 BackColor = Tema.ArkaPlan
             };
 
-            Panel pnlTabloUst = Tema.TabloUstBar(tabloBasligi, out lblSayac);
+            kartToplam = new OzetKarti("Toplam Kayıt", "0", "Tüm rezervasyonlar", Tema.AnaVurgu);
+            kartBekleyen = new OzetKarti("Onay Bekliyor", "0", "Firma yanıtı bekleyen", Tema.Amber);
+            kartOnayli = new OzetKarti("Onaylandı", "0", "Aktif görevde", Color.FromArgb(29, 78, 216));
+            kartTamamlanan = new OzetKarti("Tamamlandı", "0", "Bitirilen sevkler", Tema.Basari);
+            TableLayoutPanel pnlOzet = Tema.OzetSeridiOlustur(kartToplam, kartBekleyen, kartOnayli, kartTamamlanan);
+
+            YuvarlakPanel pnlTabloKart = Tema.TabloKartiOlustur(tabloBasligi, out lblSayac, out FlowLayoutPanel sagAraclar);
+
+            Button btnYenile = Tema.Buton("Yenile", Tema.Panel, 76, 34);
+            btnYenile.Margin = new Padding(8, 0, 0, 0);
+            btnYenile.Click += async (s, e) => await VerileriYenile();
 
             cmbDurumFiltre = new ComboBox
             {
-                Width = 160,
-                Font = new Font("Segoe UI", 9F),
+                Width = 175,
+                Font = new Font("Segoe UI", 9.2F),
                 BackColor = Tema.Panel,
                 ForeColor = Tema.MetinAna,
-                FlatStyle = FlatStyle.Flat,
+                FlatStyle = FlatStyle.Standard,
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Location = new Point(pnlTabloUst.Width - 160, 8)
+                Margin = new Padding(8, 4, 0, 0)
             };
             cmbDurumFiltre.Items.AddRange(new object[]
             {
@@ -115,21 +146,13 @@ namespace afad
             cmbDurumFiltre.SelectedIndex = 0;
             cmbDurumFiltre.SelectedIndexChanged += (s, e) => FiltreyiUygula();
 
-            txtArama = new TextBox
-            {
-                Width = 160,
-                Font = new Font("Segoe UI", 9.5F),
-                BackColor = Tema.Panel,
-                ForeColor = Tema.MetinAna,
-                BorderStyle = BorderStyle.FixedSingle,
-                PlaceholderText = "Plaka / No ara...",
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Location = new Point(pnlTabloUst.Width - 330, 8)
-            };
+            GirdiKapsayici aramaKutu = Tema.YuvarlakMetinKutusuOlustur(0, 0, 185, out txtArama, "Plaka / No ara...", 34);
+            aramaKutu.Margin = new Padding(0, 0, 0, 0);
             txtArama.TextChanged += (s, e) => FiltreyiUygula();
 
-            pnlTabloUst.Controls.Add(txtArama);
-            pnlTabloUst.Controls.Add(cmbDurumFiltre);
+            sagAraclar.Controls.Add(btnYenile);
+            sagAraclar.Controls.Add(cmbDurumFiltre);
+            sagAraclar.Controls.Add(aramaKutu);
 
             Liste = Tema.Tablo();
             Liste.DataSource = tablo;
@@ -137,18 +160,20 @@ namespace afad
             {
                 if (Liste.Columns.Contains("DurumKodu")) Liste.Columns["DurumKodu"]!.Visible = false;
             };
-            Liste.CellFormatting += Liste_CellFormatting;
             Liste.SelectionChanged += (s, e) => SecimiGoster();
             Liste.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) SeciliKonumlariGoster(); };
 
+            pnlTabloKart.Controls.Add(Liste);
+            Liste.BringToFront();
+
             DurumEtiketi = Tema.DurumCubugu();
 
-            pnlSag.Controls.Add(Liste);
-            pnlSag.Controls.Add(pnlTabloUst);
+            pnlSag.Controls.Add(pnlTabloKart);
+            pnlSag.Controls.Add(pnlOzet);
             pnlSag.Controls.Add(DurumEtiketi);
 
             Controls.Add(pnlSag);
-            Controls.Add(pnlSol);
+            Controls.Add(pnlSolDis);
             Controls.Add(pnlUstBar);
 
             SecimiGoster();
@@ -173,7 +198,6 @@ namespace afad
         {
             var rezervasyonGorevi = ApiIstemcisi.RezervasyonlariGetir();
             var aracGorevi = ApiIstemcisi.AraclariGetir();
-            // Sevk konumu yeni sunucuda rezervasyonun içinde gelir; eski sunucu için AFAD talepleri de okunur
             var talepGorevi = konumGosterilsin ? ApiIstemcisi.TalepleriGetir() : Task.FromResult(new List<Talep>());
             var firmaGorevi = konumGosterilsin ? ApiIstemcisi.FirmalariGetir() : Task.FromResult(new List<Firma>());
             await Task.WhenAll(rezervasyonGorevi, aracGorevi, talepGorevi, firmaGorevi);
@@ -206,7 +230,14 @@ namespace afad
 
             int bekleyen = Rezervasyonlar.Count(r => r.Status == "PENDING");
             int onayli = Rezervasyonlar.Count(r => r.Status == "CONFIRMED");
-            lblSayac.Text = $"({Rezervasyonlar.Count} kayıt · {bekleyen} onay bekliyor · {onayli} onaylı)";
+            int tamamlanan = Rezervasyonlar.Count(r => r.Status == "COMPLETED");
+
+            kartToplam.Guncelle(Rezervasyonlar.Count.ToString(), "Toplam kayıt");
+            kartBekleyen.Guncelle(bekleyen.ToString(), "Yanıt bekleyen");
+            kartOnayli.Guncelle(onayli.ToString(), "Aktif sevk");
+            kartTamamlanan.Guncelle(tamamlanan.ToString(), "Başarıyla biten");
+
+            lblSayac.Text = $"({Rezervasyonlar.Count} kayıt)";
 
             FiltreyiUygula();
             TabloSecimi.Sec(Liste, seciliId);
@@ -230,17 +261,6 @@ namespace afad
             TabloSecimi.Sec(Liste, seciliId);
         }
 
-        private void Liste_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
-        {
-            if (e.RowIndex < 0 || e.CellStyle == null || Liste.Columns[e.ColumnIndex].Name != "Durum") return;
-
-            string kod = Liste.Rows[e.RowIndex].Cells["DurumKodu"].Value?.ToString() ?? "";
-            Color renk = Etiketler.RezervasyonRengi(kod);
-            e.CellStyle.ForeColor = renk;
-            e.CellStyle.SelectionForeColor = renk;
-            e.CellStyle.Font = new Font("Segoe UI Semibold", 9.5F, FontStyle.Bold);
-        }
-
         protected Rezervasyon? SeciliRezervasyon()
         {
             Guid? id = TabloSecimi.SeciliId(Liste);
@@ -261,8 +281,12 @@ namespace afad
                     ? $"{Sehirler.Adi(enlem, boylam)}  ({HaritaPenceresi.KoordinatMetni(enlem, boylam)})"
                     : (konumGosterilsin ? "-" : "Sunucu konum göndermedi");
                 lblZaman.Text = $"{Etiketler.Zaman(r.StartAt)} - {r.EndAt.ToLocalTime():HH:mm dd.MM}";
-                lblDurum.Text = Etiketler.RezervasyonDurumu(r.Status);
-                lblDurum.ForeColor = Etiketler.RezervasyonRengi(r.Status);
+
+                string durumAd = Etiketler.RezervasyonDurumu(r.Status);
+                var (zemin, yazi, kenar, nokta) = Etiketler.DurumRozetStili(durumAd);
+                rozetDurum.StilAyarla(durumAd, zemin, yazi, kenar, nokta);
+                rozetDurum.Visible = true;
+                lblDurumBos.Visible = false;
             }
             else
             {
@@ -270,15 +294,14 @@ namespace afad
                 lblArac.Text = "-";
                 lblKonum.Text = "-";
                 lblZaman.Text = "-";
-                lblDurum.Text = "-";
-                lblDurum.ForeColor = Tema.MetinAna;
+                rozetDurum.Visible = false;
+                lblDurumBos.Visible = true;
             }
 
             Tema.ButonDurumu(btnHaritada, r != null && (AracinKonumu(r) != null || SevkKoordinati(r) != null));
             ButonlariGuncelle(r);
         }
 
-        // Önce rezervasyonun kendi alanları (yeni sunucu), yoksa AFAD'ın talep kaydı (eski sunucu)
         private (double Enlem, double Boylam)? SevkKoordinati(Rezervasyon r)
         {
             if (r.PickUpLat is double enlem && r.PickUpLon is double boylam) return (enlem, boylam);
@@ -288,7 +311,6 @@ namespace afad
         private HaritaNoktasi? AracinKonumu(Rezervasyon r) =>
             Araclar.TryGetValue(r.VehicleId, out Arac? a) ? HaritaNoktasi.AracNoktasi(a) : null;
 
-        // Aracın kayıtlı konumunu ve (AFAD için) talebin sevk konumunu haritada gösterir
         private void SeciliKonumlariGoster()
         {
             if (SeciliRezervasyon() is not Rezervasyon r) return;
@@ -300,10 +322,8 @@ namespace afad
             HaritaPenceresi.Goster(this, "Rezervasyon Konumları", bilgi, AracinKonumu(r), sevk);
         }
 
-        // Türeyen pencere, seçili rezervasyonun durumuna göre butonlarını açıp kapatır
         protected virtual void ButonlariGuncelle(Rezervasyon? secili) { }
 
-        // Onay sorusunu sorar, API işlemini yapar, listeyi yeniler
         protected async Task RezervasyonIslemiYap(Button buton, string soru, Func<Guid, Task<Rezervasyon>> islem, string basariMesaji)
         {
             Rezervasyon? r = SeciliRezervasyon();

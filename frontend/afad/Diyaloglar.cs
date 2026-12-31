@@ -4,11 +4,13 @@ using System.Windows.Forms;
 
 namespace afad
 {
-    // Küçük, tek sütunlu giriş pencerelerinin ortak iskeleti
+    // Küçük giriş diyaloglarının harita-overlay tarzı ortak iskeleti (#F8FAFC başlık + yuvarlak girdiler + alt şerit)
     public class KucukPencere : Form
     {
+        protected const int DiyalogGenislik = 476;
+        protected const int IcerikGenislik = 428; // 476 - 2*24
         protected readonly Panel Govde;
-        protected int SiradakiY = 70;
+        protected int SiradakiY = 88;
         protected readonly Button BtnKaydet;
         private readonly Button btnVazgec;
 
@@ -22,31 +24,45 @@ namespace afad
             StartPosition = FormStartPosition.CenterParent;
             BackColor = Tema.Panel;
             Font = new Font("Segoe UI", 9.5F, FontStyle.Regular);
-            ClientSize = new Size(380, 200);
+            ClientSize = new Size(DiyalogGenislik, 220);
 
             Govde = new Panel { Dock = DockStyle.Fill, BackColor = Tema.Panel };
             Controls.Add(Govde);
 
-            Govde.Controls.Add(new Label
+            Panel ustSerit = new Panel
+            {
+                Location = new Point(0, 0),
+                Size = new Size(DiyalogGenislik, 74),
+                BackColor = Tema.YuzeyIkincil
+            };
+            ustSerit.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Tema.Kenarlik });
+            Label lblBaslik = new Label
             {
                 Text = baslik,
                 ForeColor = Tema.MetinAna,
-                Font = new Font("Segoe UI Semibold", 12F, FontStyle.Bold),
+                BackColor = Color.Transparent,
+                Font = new Font("Segoe UI Semibold", 11.5F, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(24, 18)
-            });
-            Govde.Controls.Add(new Label
+                Location = new Point(24, 14)
+            };
+            ustSerit.Controls.Add(lblBaslik);
+            Label lblAciklama = new Label
             {
                 Text = aciklama,
                 ForeColor = Tema.MetinSoluk,
+                BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", 8.5F),
-                Location = new Point(24, 44),
-                Size = new Size(332, 20),
-                AutoEllipsis = true
-            });
+                Location = new Point(24, lblBaslik.Bottom + 3),
+                MaximumSize = new Size(IcerikGenislik, 0),
+                AutoSize = true
+            };
+            ustSerit.Controls.Add(lblAciklama);
+            ustSerit.Height = Math.Max(74, lblAciklama.Bottom + 13);
+            Govde.Controls.Add(ustSerit);
+            SiradakiY = ustSerit.Bottom + 16;
 
-            BtnKaydet = Tema.Buton(kaydetMetni, Tema.AnaVurgu, 200, 38);
-            btnVazgec = Tema.Buton("Vazgeç", Tema.IkincilButon, 122, 38);
+            BtnKaydet = Tema.Buton(kaydetMetni, Tema.AnaVurgu, 168, 38);
+            btnVazgec = Tema.Buton("Vazgeç", Tema.IkincilButon, 112, 38);
             btnVazgec.DialogResult = DialogResult.Cancel;
             CancelButton = btnVazgec;
             AcceptButton = BtnKaydet;
@@ -54,23 +70,42 @@ namespace afad
 
         protected TextBox MetinAlani(string baslik, string ipucu = "", bool parola = false)
         {
-            Govde.Controls.Add(Tema.AlanBasligi(baslik, 24, SiradakiY));
-            TextBox txt = Tema.MetinKutusu(24, SiradakiY + 22, 332, ipucu);
+            Label lbl = Tema.AlanBasligi(baslik, 24, SiradakiY);
+            Govde.Controls.Add(lbl);
+            TextBox txt = Tema.YuvarlakMetinKutusuEkle(Govde, 24, lbl.Bottom + 4, IcerikGenislik, ipucu, 36);
             txt.UseSystemPasswordChar = parola;
-            Govde.Controls.Add(txt);
-            SiradakiY += 62;
+            SiradakiY = txt.Parent!.Bottom + 12;
             return txt;
         }
 
-        // Alanlar eklendikten sonra butonları en alta yerleştirir ve pencere boyunu ayarlar
         protected void Tamamla()
         {
-            SiradakiY += 8;
-            BtnKaydet.Location = new Point(24, SiradakiY);
-            btnVazgec.Location = new Point(234, SiradakiY);
-            Govde.Controls.Add(BtnKaydet);
-            Govde.Controls.Add(btnVazgec);
-            ClientSize = new Size(380, SiradakiY + 62);
+            SiradakiY += 6;
+            Panel altSerit = new Panel
+            {
+                Location = new Point(0, SiradakiY),
+                Size = new Size(DiyalogGenislik, 66),
+                BackColor = Tema.YuzeyIkincil,
+                Padding = new Padding(24, 1, 24, 0)
+            };
+            altSerit.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Tema.Kenarlik });
+
+            var akis = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                BackColor = Tema.YuzeyIkincil,
+                Padding = new Padding(0, 13, 0, 0),
+                Margin = Padding.Empty
+            };
+            BtnKaydet.Margin = new Padding(10, 0, 0, 0);
+            btnVazgec.Margin = Padding.Empty;
+            akis.Controls.Add(BtnKaydet);
+            akis.Controls.Add(btnVazgec);
+            altSerit.Controls.Add(akis);
+            Govde.Controls.Add(altSerit);
+            ClientSize = new Size(DiyalogGenislik, altSerit.Bottom);
         }
 
         protected void Kilitle(bool kilitli)
@@ -153,22 +188,24 @@ namespace afad
             txtTelefon = MetinAlani("Telefon (isteğe bağlı)");
             txtAdres = MetinAlani("Adres (isteğe bağlı)");
 
-            Govde.Controls.Add(Tema.AlanBasligi("Firma Konumu", 24, SiradakiY));
-            cmbSehir = Tema.SecimKutusu(24, SiradakiY + 22, 244);
+            Label lblKonum = Tema.AlanBasligi("Firma Konumu", 24, SiradakiY);
+            Govde.Controls.Add(lblKonum);
+            Button btnHarita = Tema.Buton("Harita", Tema.IkincilButon, 88, 34);
+            int sehirGen = IcerikGenislik - btnHarita.Width - 10;
+            cmbSehir = Tema.SecimKutusu(24, lblKonum.Bottom + 5, sehirGen);
             Govde.Controls.Add(cmbSehir);
-            Button btnHarita = Tema.Buton("Harita", Tema.IkincilButon, 80, 30);
-            btnHarita.Location = new Point(276, SiradakiY + 21);
+            btnHarita.Location = new Point(24 + sehirGen + 10, cmbSehir.Top + (cmbSehir.Height - btnHarita.Height) / 2);
             Govde.Controls.Add(btnHarita);
-            nudEnlem = Tema.SayiKutusu(24, SiradakiY + 60, 160, -90, 90, 4);
-            nudBoylam = Tema.SayiKutusu(196, SiradakiY + 60, 160, -180, 180, 4);
-            Govde.Controls.Add(nudEnlem);
-            Govde.Controls.Add(nudBoylam);
+            int koordY = Math.Max(cmbSehir.Bottom, btnHarita.Bottom) + 10;
+            int yari = (IcerikGenislik - 12) / 2;
+            nudEnlem = Tema.YuvarlakSayiKutusuEkle(Govde, 24, koordY, yari, -90, 90, 4, 36);
+            nudBoylam = Tema.YuvarlakSayiKutusuEkle(Govde, 24 + yari + 12, koordY, yari, -180, 180, 4, 36);
             Sehirler.SecimKutusunuBagla(cmbSehir, nudEnlem, nudBoylam, btnHarita);
             Dogrulama.KutuyaBagla(txtFirmaAdi, Dogrulama.FirmaAdi);
             Dogrulama.KutuyaBagla(txtVergiNo, Dogrulama.VergiNo);
             Dogrulama.KutuyaBagla(txtTelefon, Dogrulama.Telefon);
             Dogrulama.KutuyaBagla(txtAdres, Dogrulama.Adres);
-            SiradakiY += 100;
+            SiradakiY = nudEnlem.Parent!.Bottom + 14;
             Tamamla();
 
             BtnKaydet.Click += BtnKaydet_Click;
@@ -186,7 +223,6 @@ namespace afad
                     (txtAdres, Dogrulama.Adres)))
                 return;
 
-            // Adres boş bırakılırsa firmanın ili adres olarak kaydedilir (seçilen il ya da koordinatın ili)
             string? adres = BosIseNull(txtAdres);
             if (adres == null)
             {
@@ -207,7 +243,6 @@ namespace afad
                     Lon = (double)nudBoylam.Value
                 });
 
-                // Firma açılınca kullanıcıya company_id yazılır; güncel hali al
                 await ApiIstemcisi.BilgilerimiYenile();
                 DialogResult = DialogResult.OK;
             }

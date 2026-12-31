@@ -44,7 +44,8 @@ $migrations=@(
     @{Version='000002';File='migrations\000002_reservation_integrity.up.sql'},
     @{Version='000003';File='migrations\000003_vehicle_state_machine.up.sql'},
     @{Version='000004';File='migrations\000004_idempotency_keys.up.sql'},
-    @{Version='000005';File='migrations\000005_audit_logs.up.sql'}
+    @{Version='000005';File='migrations\000005_audit_logs.up.sql'},
+    @{Version='000006';File='migrations\000006_vehicle_types.up.sql'}
 )
 foreach($m in $migrations){
     if((Scalar "SELECT count(*) FROM schema_migrations WHERE version='$($m.Version)'") -eq '0'){

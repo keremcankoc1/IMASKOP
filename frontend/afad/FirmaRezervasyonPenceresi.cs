@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 
 namespace afad
@@ -14,19 +14,19 @@ namespace afad
         {
             InitializeComponent();
 
-            btnFirmaGeriDon = Tema.Buton("Araç Paneline Dön", Tema.IkincilButon, 165, 36);
+            btnFirmaGeriDon = Tema.Buton("← Araç Paneline Dön", Tema.IkincilButon, 175, 36);
             btnFirmaGeriDon.Click += btnFirmaGeriDon_Click;
 
             // POST /api/reservations/{id}/confirm
-            btnRezervasyonOnayla = Tema.Buton("Talebi Onayla ve Sevk Et", Tema.Basari, 278, 40);
+            btnRezervasyonOnayla = Tema.Buton("Talebi Onayla ve Sevk Et", Tema.Basari, 298, 40);
             btnRezervasyonOnayla.Click += btnRezervasyonOnayla_Click;
 
             // POST /api/reservations/{id}/complete
-            btnGorevTamamla = Tema.Buton("Görevi Tamamla", Tema.AnaVurgu, 278, 40);
+            btnGorevTamamla = Tema.Buton("Görevi Tamamla", Tema.AnaVurgu, 298, 40);
             btnGorevTamamla.Click += BtnGorevTamamla_Click;
 
             // POST /api/reservations/{id}/cancel
-            btnIptal = Tema.Buton("Rezervasyonu İptal Et", Tema.Tehlike, 278, 40);
+            btnIptal = Tema.YumusakButon("Rezervasyonu İptal Et", Tema.TehlikeYumusak, Tema.Tehlike, Tema.TehlikeKenarlik, 298, 40);
             btnIptal.Click += BtnIptal_Click;
 
             string ad = ApiIstemcisi.AktifKullanici?.Name ?? "Firma";

@@ -151,6 +151,9 @@ namespace afad
         public static Task<Arac> AracEkle(AracGirdisi girdi) =>
             Gonder<Arac>(HttpMethod.Post, "api/vehicles", girdi);
 
+        public static Task<Arac> AracGetir(Guid id) =>
+            Gonder<Arac>(HttpMethod.Get, $"api/vehicles/{id}");
+
         // PATCH /api/vehicles/{id}/status: sunucu durum geçiş kurallarını uygular ve değişikliği nedeniyle kaydeder.
         // Bu adres henüz yayında olmayan eski sunucuda yoktur (gövdesiz 404/405); o zaman eski PUT yöntemine dönülür.
         public static async Task<Arac> AracDurumunuDegistir(Arac arac, string yeniDurum, string? neden = null)

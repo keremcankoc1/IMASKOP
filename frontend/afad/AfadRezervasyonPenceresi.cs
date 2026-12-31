@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 
 namespace afad
@@ -21,11 +21,11 @@ namespace afad
                 ? ApiIstemcisi.AktifKullanici?.Name ?? "Yetkili Personel"
                 : kullaniciAdi.Trim();
 
-            btnAfadGeriDon = Tema.Buton("Sevk Paneline Dön", Tema.IkincilButon, 165, 36);
+            btnAfadGeriDon = Tema.Buton("← Sevk Paneline Dön", Tema.IkincilButon, 175, 36);
             btnAfadGeriDon.Click += btnAfadGeriDon_Click;
 
             // POST /api/reservations/{id}/cancel
-            btnRezervasyonIptal = Tema.Buton("Rezervasyonu İptal Et", Tema.Tehlike, 278, 40);
+            btnRezervasyonIptal = Tema.YumusakButon("Rezervasyonu İptal Et", Tema.TehlikeYumusak, Tema.Tehlike, Tema.TehlikeKenarlik, 298, 40);
             btnRezervasyonIptal.Click += btnRezervasyonIptal_Click;
 
             EkraniKur(

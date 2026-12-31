@@ -3,24 +3,314 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Konum Seç</title>
+  <title>IMASKOP Harita</title>
   <link rel="stylesheet" href="leaflet.css">
   <style>
+    * { box-sizing: border-box; }
     html, body, #harita { height: 100%; margin: 0; }
-    body { font-family: "Segoe UI", sans-serif; }
-    #arama { position: absolute; top: 10px; left: 54px; z-index: 1000; display: flex; gap: 6px; }
-    #arama input { width: 280px; padding: 7px 9px; border: 1px solid #8a8f9a; border-radius: 4px; font-size: 13px; }
-    #arama button { padding: 7px 14px; border: 0; border-radius: 4px; background: #2d73d2; color: #fff; font-weight: 600; cursor: pointer; }
-    #ipucu { position: absolute; bottom: 24px; left: 10px; z-index: 1000; background: rgba(28, 30, 36, .88);
-             color: #ebeef2; padding: 7px 11px; border-radius: 4px; font-size: 13px; }
+    body { font-family: "Segoe UI", sans-serif; background: #f1f5f9; color: #0f172a; overflow: hidden; }
+
+    /* Konum seçim modu arama çubuğu */
+    #arama { position: absolute; top: 12px; left: 54px; z-index: 1000; display: flex; gap: 6px; }
+    #arama input {
+      width: 280px; padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: 9px;
+      font-size: 13px; background: rgba(255,255,255,.97); color: #0f172a;
+      box-shadow: 0 2px 10px rgba(15,23,42,.10);
+    }
+    #arama input:focus { outline: none; border-color: #2563eb; }
+    #arama button {
+      padding: 8px 15px; border: 0; border-radius: 9px; background: #2563eb; color: #fff;
+      font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,.25);
+    }
+    #arama button:hover { background: #1d4ed8; }
+
+    /* Alt sol ipucu çubuğu */
+    #ipucu {
+      position: absolute; bottom: 24px; left: 10px; z-index: 900;
+      background: rgba(255, 255, 255, .94); color: #334155; border: 1px solid #cbd5e1;
+      padding: 8px 13px; border-radius: 10px; font-size: 12.5px; max-width: 540px;
+      box-shadow: 0 4px 16px rgba(15,23,42,.10);
+      pointer-events: none;
+    }
+
+    /* Hedef seçerken imleç artı olsun */
+    body.hedef-secim-modu #harita,
+    body.hedef-secim-modu .leaflet-container { cursor: crosshair !important; }
+
+    /* Üst orta hedef seçim bilgi şeridi */
+    #secim-seridi {
+      display: none; position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 1100; background: rgba(255, 255, 255, .98); color: #0f172a;
+      border: 1.5px solid #2563eb; border-radius: 12px; padding: 8px 14px;
+      box-shadow: 0 8px 24px rgba(15,23,42,.16); font-size: 13px; font-weight: 500;
+      align-items: center; gap: 12px; white-space: nowrap;
+    }
+    #secim-seridi.acik { display: flex; }
+    #secim-seridi .serit-nokta { width: 9px; height: 9px; border-radius: 50%; background: #2563eb; box-shadow: 0 0 8px rgba(37,99,235,.6); }
+    #secim-seridi button {
+      background: #f1f5f9; color: #1e293b; border: 1px solid #cbd5e1;
+      border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    #secim-seridi button:hover { background: #e2e8f0; }
+
+    /* Sol üst Araçlar & Simülasyon HUD */
+    #arac-hud {
+      display: none; position: absolute; top: 12px; left: 54px; z-index: 1000;
+      flex-direction: column; gap: 6px;
+    }
+    #arac-hud.acik { display: flex; }
+    .hud-bar { display: flex; gap: 6px; align-items: center; }
+    .hud-btn {
+      background: rgba(255, 255, 255, .96); color: #0f172a; border: 1px solid #cbd5e1;
+      border-radius: 10px; padding: 7px 13px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      box-shadow: 0 3px 12px rgba(15,23,42,.10);
+      transition: background .12s ease, border-color .12s ease;
+    }
+    .hud-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+    .hud-rozet {
+      background: #fef3c7; color: #b45309; border: 1px solid #fcd34d;
+      font-size: 11px; font-weight: 700; border-radius: 10px; padding: 1px 8px;
+    }
+    .hud-rozet.gizli { display: none; }
+
+    #arac-listesi {
+      display: none; width: 278px; max-height: 360px; overflow-y: auto;
+      background: rgba(255, 255, 255, .98); border: 1px solid #cbd5e1; border-radius: 12px;
+      box-shadow: 0 10px 28px rgba(15,23,42,.15); padding: 6px;
+    }
+    #arac-listesi.acik { display: block; }
+    .arac-satir {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 12.5px;
+    }
+    .arac-satir:hover { background: #f1f5f9; }
+    .arac-satir.secili { background: #eff6ff; border: 1px solid #93c5fd; }
+    .arac-satir-sol { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .durum-nokta { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .arac-plaka { font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .arac-etiket-sag { font-size: 11px; color: #64748b; white-space: nowrap; }
+    .arac-etiket-sag.sim { color: #b45309; font-weight: 700; }
+    .arac-etiket-sag.ulasti { color: #15803d; font-weight: 700; }
+    .liste-bos { padding: 14px 8px; font-size: 12px; color: #64748b; text-align: center; }
+    .liste-alt { border-top: 1px solid #e2e8f0; margin-top: 6px; padding-top: 6px; }
+
+    /* Sağ taraf araç pini Overlay Menüsü */
+    #sim-overlay {
+      display: none; position: absolute; top: 12px; right: 12px; z-index: 1050;
+      width: 354px; max-height: calc(100vh - 70px); overflow-y: auto;
+      background: rgba(255, 255, 255, .98); color: #0f172a;
+      border: 1px solid #cbd5e1; border-radius: 14px;
+      box-shadow: 0 12px 34px rgba(15,23,42,.18);
+      font-size: 13px;
+    }
+    #sim-overlay.acik { display: block; }
+    #sim-overlay::-webkit-scrollbar, #arac-listesi::-webkit-scrollbar { width: 6px; }
+    #sim-overlay::-webkit-scrollbar-thumb, #arac-listesi::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+
+    .ov-ust {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      padding: 14px 15px 11px; border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc; border-radius: 14px 14px 0 0;
+    }
+    .ov-plaka { font-size: 15px; font-weight: 700; color: #0f172a; line-height: 1.25; }
+    .ov-altbilgi { font-size: 11.5px; color: #64748b; margin-top: 3px; }
+    .ov-rozet {
+      display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 10px;
+      font-size: 11px; font-weight: 700; vertical-align: middle;
+    }
+    .ov-kapat {
+      background: transparent; border: 0; color: #64748b; font-size: 18px; line-height: 1;
+      cursor: pointer; padding: 3px 7px; border-radius: 7px;
+    }
+    .ov-kapat:hover { background: #e2e8f0; color: #0f172a; }
+
+    .ov-govde { padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 10px; }
+
+    /* Aynı konumdaki araç seçici */
+    .yakin-serit {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; padding: 8px 10px;
+      font-size: 11.5px; color: #475569;
+    }
+    .yakin-cipler { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+    .yakin-cip {
+      background: #fff; color: #1e293b; border: 1px solid #cbd5e1; border-radius: 7px;
+      padding: 3px 8px; font-size: 11px; cursor: pointer; font-weight: 600;
+    }
+    .yakin-cip:hover { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
+
+    /* Sekmeler (modern segmented control) */
+    .sekmeler { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #f1f5f9; padding: 4px; border-radius: 10px; border: 1px solid #e2e8f0; }
+    .sekme-btn {
+      background: transparent; color: #64748b; border: 0; border-radius: 7px;
+      padding: 6px 4px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+      transition: background .12s ease, color .12s ease;
+    }
+    .sekme-btn:hover { color: #0f172a; }
+    .sekme-btn.aktif { background: #ffffff; color: #2563eb; box-shadow: 0 1px 4px rgba(15,23,42,.10); }
+
+    .bolum-baslik { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .5px; }
+    .girdi {
+      width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px;
+      background: #ffffff; color: #0f172a; font-size: 12.5px; font-family: inherit;
+    }
+    .girdi:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.15); }
+    .satir-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .satir-ara { display: flex; gap: 6px; }
+    .satir-ara .girdi { flex: 1; }
+    .alan-etiket { display: block; font-size: 11px; font-weight: 600; color: #64748b; margin-bottom: 3px; }
+
+    .il-liste {
+      width: 100%; height: 132px; background: #ffffff; color: #0f172a;
+      border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12.5px; padding: 3px;
+    }
+    .il-liste option { padding: 4px 6px; border-radius: 4px; }
+
+    .onizleme-kutu {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px;
+      padding: 8px 11px; font-size: 12px; color: #334155; line-height: 1.4;
+    }
+    .onizleme-kutu.secili { background: #f0fdf4; border-color: #86efac; color: #14532d; }
+    .onizleme-kutu .soluk { color: #64748b; font-size: 11.5px; }
+
+    .hata-kutu {
+      display: none; background: #fef2f2; border: 1px solid #fca5a5;
+      color: #b91c1c; border-radius: 9px; padding: 8px 10px; font-size: 12px; line-height: 1.35;
+    }
+    .hata-kutu.acik { display: block; }
+    .bilgi-kutu {
+      background: #eff6ff; border: 1px solid #bfdbfe;
+      color: #1e40af; border-radius: 9px; padding: 8px 10px; font-size: 11.5px; line-height: 1.35;
+    }
+
+    /* Yumuşak köşeli butonlar */
+    .btn {
+      width: 100%; padding: 9px 12px; border: 1px solid transparent; border-radius: 9px;
+      font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background .12s ease, border-color .12s ease, transform .06s ease;
+    }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: .48; cursor: default; }
+    .btn-ana { background: #2563eb; color: #fff; }
+    .btn-ana:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-basari { background: #16a34a; color: #fff; }
+    .btn-basari:hover:not(:disabled) { background: #15803d; }
+    .btn-amber { background: #d97706; color: #fff; }
+    .btn-amber:hover:not(:disabled) { background: #b45309; }
+    .btn-tehlike { background: #fef2f2; color: #dc2626; border-color: #fca5a5; }
+    .btn-tehlike:hover:not(:disabled) { background: #fee2e2; border-color: #f87171; }
+    .btn-ikincil { background: #f1f5f9; color: #1e293b; border-color: #cbd5e1; }
+    .btn-ikincil:hover:not(:disabled) { background: #e2e8f0; }
+    .btn-ikincil.aktif-secim { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
+    .btn-kucuk { padding: 6px 10px; font-size: 11.5px; width: auto; }
+
+    /* Telemetri kartları */
+    .rota-ozet {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px;
+      padding: 8px 11px; font-size: 12.5px; font-weight: 700; color: #0f172a;
+    }
+    .ilerleme-bar {
+      width: 100%; height: 9px; background: #e2e8f0; border-radius: 5px; overflow: hidden;
+    }
+    .ilerleme-dolgu {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #2563eb);
+      transition: width .2s linear; border-radius: 5px;
+    }
+    .ilerleme-dolgu.tamam { background: #16a34a; }
+    .ilerleme-yazi { display: flex; justify-content: space-between; font-size: 11.5px; color: #64748b; margin-top: 4px; font-weight: 600; }
+
+    .telemetri-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tel-kart {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; padding: 8px 10px;
+    }
+    .tel-etiket { font-size: 10.5px; color: #64748b; font-weight: 600; }
+    .tel-deger { font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+    .tel-alt { font-size: 10.5px; color: #64748b; margin-top: 1px; }
+
+    .hiz-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .hiz-cipler { display: flex; gap: 4px; }
+    .hiz-cip {
+      background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; border-radius: 7px;
+      padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .hiz-cip:hover { background: #e2e8f0; }
+    .hiz-cip.aktif { background: #2563eb; border-color: #2563eb; color: #fff; }
+
+    .yonlendirme-kutu {
+      border-top: 1px solid #e2e8f0; padding-top: 10px; display: flex; flex-direction: column; gap: 8px;
+    }
+
+    /* Yükleniyor animasyonu */
+    .doner {
+      width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.35);
+      border-top-color: #fff; border-radius: 50%; animation: don .75s linear infinite;
+      display: inline-block;
+    }
+    @keyframes don { to { transform: rotate(360deg); } }
+
+    /* Simülasyon araç iğnesi darbe animasyonu */
+    @keyframes nabiz {
+      0% { transform: scale(1); opacity: .75; }
+      70% { transform: scale(1.65); opacity: 0; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    .sim-pin-kapsayici { position: relative; width: 34px; height: 34px; }
+    .sim-pin-halka {
+      position: absolute; inset: 2px; border-radius: 50%;
+      border: 2px solid #d97706; animation: nabiz 1.8s ease-out infinite;
+    }
+    .sim-pin-kapsayici.duraklat .sim-pin-halka { animation: none; opacity: .35; }
+    .sim-pin-kapsayici.ulasti .sim-pin-halka { border-color: #16a34a; animation: none; opacity: .5; }
+
+    /* Bildirim (toast) */
+    #bildirim {
+      display: none; position: absolute; bottom: 24px; right: 14px; z-index: 1200;
+      background: rgba(255, 255, 255, .98); color: #0f172a; border: 1px solid #cbd5e1;
+      border-left: 4px solid #2563eb;
+      border-radius: 10px; padding: 10px 14px; font-size: 12.5px; font-weight: 500; max-width: 370px;
+      box-shadow: 0 8px 24px rgba(15,23,42,.16);
+    }
+    #bildirim.acik { display: block; }
+
+    /* Leaflet tooltip iyileştirmesi (açık tema) */
+    .leaflet-tooltip.arac-etiket {
+      background: rgba(255, 255, 255, .96); color: #0f172a; border: 1px solid #cbd5e1;
+      border-radius: 7px; padding: 3px 8px; font-size: 11.5px; font-weight: 600;
+      box-shadow: 0 3px 10px rgba(15,23,42,.14); cursor: pointer;
+    }
+    .leaflet-tooltip.arac-etiket::before { border-top-color: rgba(255, 255, 255, .96); }
+    .leaflet-tooltip.sim-etiket { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
+    .leaflet-tooltip.ulasti-etiket { background: #f0fdf4; border-color: #22c55e; color: #166534; }
   </style>
 </head>
 <body>
   <div id="harita"></div>
+
   <div id="arama">
     <input id="sorgu" placeholder="Yer ara (ör. Elbistan, Kahramanmaraş)">
     <button id="ara">Ara</button>
   </div>
+
+  <div id="arac-hud">
+    <div class="hud-bar">
+      <button id="btn-arac-listesi" class="hud-btn" type="button">
+        <span>Araçlar (<span id="hud-arac-sayisi">0</span>)</span>
+        <span id="hud-sim-rozet" class="hud-rozet gizli">0 sim</span>
+      </button>
+      <button id="btn-hepsini-sigdir" class="hud-btn" type="button" title="Tüm araçları ve rotaları ekrana sığdır">Tümünü Sığdır</button>
+    </div>
+    <div id="arac-listesi"></div>
+  </div>
+
+  <div id="secim-seridi">
+    <span class="serit-nokta"></span>
+    <span id="secim-seridi-metin">Haritada hedef noktaya tıklayın (İptal: ESC)</span>
+    <button id="btn-secim-vazgec" type="button">Vazgeç</button>
+  </div>
+
+  <div id="sim-overlay"></div>
+  <div id="bildirim"></div>
   <div id="ipucu">Haritaya tıklayarak konumu işaretleyin; işareti sürükleyerek düzeltebilirsiniz.</div>
 
   <script src="leaflet.js"></script>
@@ -36,7 +326,7 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları'
     }).addTo(harita);
 
-    // Görsel dosyası gerektirmeyen iğne işareti
+    // Görsel dosyası gerektirmeyen iğne işaretleri
     function ikonOlustur(renk) {
       return L.divIcon({
         className: "",
@@ -47,10 +337,54 @@
         tooltipAnchor: [0, -36]
       });
     }
+
+    function simIkonOlustur(aci, durum) {
+      const renk = durum === "arrived" ? "#2e9e5b" : (durum === "paused" ? "#d48806" : "#e08a1e");
+      const ekSinif = durum === "arrived" ? " ulasti" : (durum === "paused" ? " duraklat" : "");
+      const icSekil = durum === "arrived"
+        ? '<path d="M11 17.5l4 4 8-8" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
+        : '<g transform="rotate(' + Math.round(aci || 0) + ' 17 17)"><polygon points="17,7 24,24 17,20 10,24" fill="#fff"/></g>';
+      return L.divIcon({
+        className: "",
+        html: '<div class="sim-pin-kapsayici' + ekSinif + '"><div class="sim-pin-halka"></div>'
+            + '<svg width="34" height="34" viewBox="0 0 34 34">'
+            + '<circle cx="17" cy="17" r="13" fill="' + renk + '" stroke="#fff" stroke-width="2.5"/>'
+            + icSekil + '</svg></div>',
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+        tooltipAnchor: [0, -18]
+      });
+    }
+
+    function hedefIkonOlustur(renk, onizleme) {
+      const cizgi = onizleme ? 'stroke-dasharray="3 2"' : '';
+      return L.divIcon({
+        className: "",
+        html: '<svg width="28" height="38" viewBox="0 0 28 38">'
+            + '<path d="M14 1C6.8 1 1 6.7 1 13.8 1 23.5 14 37 14 37s13-13.5 13-23.2C27 6.7 21.2 1 14 1z" fill="'
+            + renk + '" stroke="#fff" stroke-width="2" ' + cizgi + '/>'
+            + '<circle cx="14" cy="13.5" r="5.5" fill="none" stroke="#fff" stroke-width="2"/>'
+            + '<circle cx="14" cy="13.5" r="2" fill="#fff"/></svg>',
+        iconSize: [28, 38],
+        iconAnchor: [14, 38],
+        tooltipAnchor: [0, -34]
+      });
+    }
+
     const ikon = ikonOlustur("#c62f2f");
     const gosterim = parametre.get("mod") === "goster" || parametre.get("mod") === "canli";
     const canli = parametre.get("mod") === "canli";
 
+    // Harita kontrollerinin üstünde yapılan tıklama/kaydırmalar alttaki haritaya sızmasın
+    for (const id of ["arac-hud", "sim-overlay", "secim-seridi", "bildirim"]) {
+      const el = document.getElementById(id);
+      if (el) {
+        L.DomEvent.disableClickPropagation(el);
+        L.DomEvent.disableScrollPropagation(el);
+      }
+    }
+
+    // ==================== Konum Seçim Modu (değişmedi) ====================
     let isaret = null;
 
     function bildir(konum) {
@@ -73,16 +407,13 @@
       harita.on("click", e => sec(e.latlng));
       if (ilkVar) sec(L.latLng(ilkEnlem, ilkBoylam));
     } else {
-      // Yalnızca görüntüleme: arama kapalı, noktaları uygulama noktalariGoster() ile gönderir
       document.getElementById("arama").style.display = "none";
       document.getElementById("ipucu").textContent = canli
-        ? (parametre.get("sim") === "1"
-            ? "Simülasyon: sunucunun ürettiği 3 sanal araç gösterilir; çizgiler son izlerini gösterir."
-            : "Araç konumları sunucudan canlı olarak gelir; çizgiler aracın son izini gösterir.")
+        ? "Bir araç pinine tıklayarak OSRM gerçek yol simülasyonu başlatabilir, yoldayken yeniden yönlendirebilir veya iptal edebilirsiniz."
         : "Yakınlaştırmak için fare tekerleğini kullanabilirsiniz.";
     }
 
-    // liste: [{ lat, lon, etiket, renk }] — iki nokta varsa aralarına kesikli çizgi ve kuş uçuşu mesafe eklenir
+    // ==================== Statik Gösterim Modu (değişmedi) ====================
     window.noktalariGoster = function (liste) {
       const sinirlar = [];
       for (const n of liste) {
@@ -102,37 +433,1436 @@
       else if (sinirlar.length > 1) harita.fitBounds(L.latLngBounds(sinirlar), { padding: [60, 60], maxZoom: 14 });
     };
 
-    // Canlı takip: liste [{ id, lat, lon, etiket, renk }]; her araç tek iğneyle izlenir, son 30 konumu iz olarak çizilir
+    // ==================== Yardımcılar ====================
+    function htmlKacis(metin) {
+      return String(metin == null ? "" : metin)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function mesafeKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2
+              + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+    }
+
+    function yonAcisi(lat1, lon1, lat2, lon2) {
+      const f1 = lat1 * Math.PI / 180, f2 = lat2 * Math.PI / 180;
+      const dl = (lon2 - lon1) * Math.PI / 180;
+      const y = Math.sin(dl) * Math.cos(f2);
+      const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+      return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
+
+    function sureBicimle(saniye) {
+      const s = Math.max(0, Math.round(saniye));
+      const sa = Math.floor(s / 3600);
+      const dk = Math.floor((s % 3600) / 60);
+      const sn = s % 60;
+      if (sa > 0) return sa + " sa " + dk + " dk";
+      if (dk > 0) return dk + " dk " + (sn < 10 ? "0" : "") + sn + " sn";
+      return sn + " sn";
+    }
+
+    function geriSayimBicimle(saniye) {
+      const s = Math.max(0, Math.round(saniye));
+      const dk = Math.floor(s / 60);
+      const sn = s % 60;
+      return (dk < 10 ? "0" : "") + dk + ":" + (sn < 10 ? "0" : "") + sn;
+    }
+
+    function saatDamgasiBicimle(ms, baslangicMs) {
+      const d = new Date(ms);
+      const b = new Date(baslangicMs);
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      const ss = String(d.getSeconds()).padStart(2, "0");
+      const ayniGun = d.getFullYear() === b.getFullYear() && d.getMonth() === b.getMonth() && d.getDate() === b.getDate();
+      if (ayniGun) return hh + ":" + mm + ":" + ss;
+      const gg = String(d.getDate()).padStart(2, "0");
+      const ay = String(d.getMonth() + 1).padStart(2, "0");
+      return gg + "." + ay + " " + hh + ":" + mm;
+    }
+
+    function kisaSaatBicimle(ms, baslangicMs) {
+      const d = new Date(ms);
+      const b = new Date(baslangicMs);
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      const ayniGun = d.getFullYear() === b.getFullYear() && d.getMonth() === b.getMonth() && d.getDate() === b.getDate();
+      if (ayniGun) return hh + ":" + mm;
+      return String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + " " + hh + ":" + mm;
+    }
+
+    function koordYazi(lat, lon) {
+      return Number(lat).toFixed(4) + ", " + Number(lon).toFixed(4);
+    }
+
+    function sayiOkuTr(metin) {
+      if (typeof metin !== "string") return NaN;
+      const temiz = metin.trim().replace(",", ".");
+      if (!temiz || !/^-?\d+(\.\d+)?$/.test(temiz)) return NaN;
+      return parseFloat(temiz);
+    }
+
+    let bildirimZamanlayici = null;
+    function bildirimGoster(metin, sureMs) {
+      const el = document.getElementById("bildirim");
+      el.textContent = metin;
+      el.classList.add("acik");
+      if (bildirimZamanlayici) clearTimeout(bildirimZamanlayici);
+      bildirimZamanlayici = setTimeout(() => el.classList.remove("acik"), sureMs || 3800);
+    }
+
+    function csharpMesaj(nesne) {
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage(nesne);
+      }
+    }
+
+    // ==================== Canlı Takip + İstemci Tarafı OSRM Simülasyonu ====================
+    let sehirListesi = []; // [{ kod, ad, lat, lon }] — C# Sehirler.Liste üzerinden yüklenir
+
+    window.sehirleriYukle = function (liste) {
+      sehirListesi = Array.isArray(liste) ? liste : [];
+      if (seciliAracId) overlayYenile();
+    };
+
+    function enYakinIlAdi(lat, lon) {
+      if (!sehirListesi.length) return koordYazi(lat, lon);
+      let en = sehirListesi[0], enMes = Infinity;
+      for (const s of sehirListesi) {
+        const m = mesafeKm(lat, lon, s.lat, s.lon);
+        if (m < enMes) { enMes = m; en = s; }
+      }
+      if (enMes > 150) return koordYazi(lat, lon);
+      return enMes < 5 ? en.ad : "≈ " + en.ad;
+    }
+
     const canliAraclar = {};
     let ilkCanliPaket = true;
-    window.canliGuncelle = function (liste) {
-      for (const n of liste) {
-        const konum = L.latLng(n.lat, n.lon);
-        let a = canliAraclar[n.id];
-        if (!a) {
-          a = canliAraclar[n.id] = {
-            isaret: L.marker(konum, { icon: ikonOlustur(n.renk) })
-              .bindTooltip(n.etiket, { permanent: true, direction: "top" }).addTo(harita),
-            iz: L.polyline([konum], { color: n.renk, weight: 3, opacity: 0.7 }).addTo(harita),
-            renk: n.renk
-          };
-        } else {
-          a.isaret.setLatLng(konum).setTooltipContent(n.etiket);
-          if (a.renk !== n.renk) { a.isaret.setIcon(ikonOlustur(n.renk)); a.iz.setStyle({ color: n.renk }); a.renk = n.renk; }
-          const noktalar = a.iz.getLatLngs();
-          noktalar.push(konum);
-          if (noktalar.length > 30) noktalar.shift();
-          a.iz.setLatLngs(noktalar);
+    let aracListesiAcik = false;
+    let konumsuzAracSayisi = 0;
+
+    window.konumsuzSayisiGuncelle = function (sayi) {
+      konumsuzAracSayisi = Math.max(0, parseInt(sayi, 10) || 0);
+      aracListesiniCiz();
+    };
+
+    function simBaslatilabilirMi(status) {
+      return status !== "MAINTENANCE" && status !== "IN_USE";
+    }
+
+    // Overlay ve hedef seçim durumu
+    let seciliAracId = null;
+    let aktifSekme = "harita";      // "harita" | "il" | "koordinat"
+    let hedefSecimModu = false;
+    let yonlendirmePaneliAcik = false;
+    let seciliHedef = null;         // { lat, lon, etiket }
+    let onizlemeIsaret = null;
+    let ilFiltreMetni = "";
+    let koordinatGirdiLat = "";
+    let koordinatGirdiLon = "";
+    let haritaAramaMetni = "";
+    let overlayHata = "";
+    let takipEdilenAracId = null;
+    let sonIstekNo = 0;
+    let sonYerAramaNo = 0;
+
+    // OSRM route binary-search + hız & konum enterpolasyonu
+    function rotadaOrnekle(sim, hedefRealS) {
+      const noktalar = sim.noktalar;
+      const kumSure = sim.kumSure;
+      const kumMes = sim.kumMes;
+      const n = noktalar.length;
+      if (n < 2) {
+        return { lat: noktalar[0][0], lon: noktalar[0][1], distM: 0, realS: 0, hizKmh: 0, aci: 0, idx: 0 };
+      }
+
+      const t = Math.max(0, Math.min(sim.toplamGercekSureS, hedefRealS));
+      let lo = 0, hi = n - 2;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (kumSure[mid] <= t) lo = mid;
+        else hi = mid - 1;
+      }
+
+      const s0 = kumSure[lo], s1 = kumSure[lo + 1];
+      const segSure = s1 - s0;
+      const oran = segSure > 1e-6 ? Math.max(0, Math.min(1, (t - s0) / segSure)) : 1;
+
+      const p0 = noktalar[lo], p1 = noktalar[lo + 1];
+      const lat = p0[0] + (p1[0] - p0[0]) * oran;
+      const lon = p0[1] + (p1[1] - p0[1]) * oran;
+      const distM = kumMes[lo] + (kumMes[lo + 1] - kumMes[lo]) * oran;
+
+      // Düzgün yol açısı (çok yakın 2m düğümler yerine en az ~25m ileriye bak)
+      let bakIdx = lo + 1;
+      while (bakIdx < n - 1 && (kumMes[bakIdx] - kumMes[lo]) < 25) bakIdx++;
+      const aci = yonAcisi(p0[0], p0[1], noktalar[bakIdx][0], noktalar[bakIdx][1]);
+
+      // Kayar pencereyle gerçekçi anlık yol hızı (küçük kavşak düğümlerinde sıçrama yapmaz)
+      let wLo = lo, wHi = Math.min(n - 1, lo + 1);
+      let adim = 0;
+      while ((kumMes[wHi] - kumMes[wLo]) < 250 && adim < 18) {
+        if (wLo > 0) wLo--;
+        if (wHi < n - 1) wHi++;
+        adim++;
+      }
+      const wMes = kumMes[wHi] - kumMes[wLo];
+      const wSure = kumSure[wHi] - kumSure[wLo];
+      let hamHiz = wSure > 0.2 ? (wMes / wSure) * 3.6 : (sim.toplamMesafeM / Math.max(1, sim.toplamGercekSureS)) * 3.6;
+      hamHiz = Math.max(8, Math.min(125, hamHiz));
+
+      return { lat, lon, distM, realS: t, hizKmh: hamHiz, aci, idx: lo };
+    }
+
+    // Aynı veya çok yakın koordinatlardaki beklemede olan araç pinleri üst üste binip tıklanamaz olmasın
+    function cakisanKonumlariDagit() {
+      const bosta = Object.values(canliAraclar).filter(a => !a.sim);
+      const gruplar = [];
+      for (const a of bosta) {
+        let eklendi = false;
+        for (const g of gruplar) {
+          if (mesafeKm(a.sonGercek.lat, a.sonGercek.lon, g[0].sonGercek.lat, g[0].sonGercek.lon) < 0.025) {
+            g.push(a);
+            eklendi = true;
+            break;
+          }
+        }
+        if (!eklendi) gruplar.push([a]);
+      }
+
+      for (const g of gruplar) {
+        if (g.length === 1) {
+          const a = g[0];
+          a.gorunenLat = a.sonGercek.lat;
+          a.gorunenLon = a.sonGercek.lon;
+          a.isaret.setLatLng([a.gorunenLat, a.gorunenLon]);
+          continue;
+        }
+        g.sort((x, y) => String(x.id).localeCompare(String(y.id)));
+        const yariCap = 0.00038; // ~38 metre görsel ayrım
+        for (let i = 0; i < g.length; i++) {
+          const a = g[i];
+          const aci = (2 * Math.PI * i) / g.length;
+          a.gorunenLat = a.sonGercek.lat + Math.sin(aci) * yariCap;
+          a.gorunenLon = a.sonGercek.lon + Math.cos(aci) * yariCap / Math.max(0.2, Math.cos(a.sonGercek.lat * Math.PI / 180));
+          a.isaret.setLatLng([a.gorunenLat, a.gorunenLon]);
         }
       }
+    }
+
+    function simDurumunuBildir() {
+      let aktif = 0, duraklatilan = 0, ulasan = 0;
+      for (const a of Object.values(canliAraclar)) {
+        if (!a.sim) continue;
+        if (a.sim.durum === "running") aktif++;
+        else if (a.sim.durum === "paused") duraklatilan++;
+        else if (a.sim.durum === "arrived") ulasan++;
+      }
+      const rozet = document.getElementById("hud-sim-rozet");
+      const toplam = aktif + duraklatilan;
+      if (toplam > 0) {
+        rozet.textContent = toplam + " sim";
+        rozet.classList.remove("gizli");
+      } else {
+        rozet.classList.add("gizli");
+      }
+      csharpMesaj({ tip: "sim_durum", aktif, duraklatilan, ulasan });
+      aracListesiniCiz();
+    }
+
+    function onizlemeTemizle() {
+      if (onizlemeIsaret) {
+        harita.removeLayer(onizlemeIsaret);
+        onizlemeIsaret = null;
+      }
+    }
+
+    function hedefSecimModunuKapat() {
+      hedefSecimModu = false;
+      document.body.classList.remove("hedef-secim-modu");
+      document.getElementById("secim-seridi").classList.remove("acik");
+    }
+
+    function hedefOnizle(lat, lon, etiket, odaklan) {
+      seciliHedef = { lat, lon, etiket: etiket || enYakinIlAdi(lat, lon) };
+      koordinatGirdiLat = lat.toFixed(5);
+      koordinatGirdiLon = lon.toFixed(5);
+      overlayHata = "";
+
+      const konum = L.latLng(lat, lon);
+      if (!onizlemeIsaret) {
+        onizlemeIsaret = L.marker(konum, { icon: hedefIkonOlustur("#9333ea", true), draggable: true, zIndexOffset: 700 })
+          .bindTooltip("Seçili hedef (sürükleyebilirsiniz)", { direction: "top" })
+          .addTo(harita);
+        onizlemeIsaret.on("dragend", () => {
+          const p = onizlemeIsaret.getLatLng();
+          seciliHedef = { lat: p.lat, lon: p.lng, etiket: enYakinIlAdi(p.lat, p.lng) };
+          koordinatGirdiLat = p.lat.toFixed(5);
+          koordinatGirdiLon = p.lng.toFixed(5);
+          overlayHata = "";
+          overlayYenile();
+        });
+      } else {
+        onizlemeIsaret.setLatLng(konum);
+      }
+      if (odaklan) {
+        const a = canliAraclar[seciliAracId];
+        if (a) {
+          const bas = aracMevcutKonumu(a);
+          harita.fitBounds(L.latLngBounds([[bas.lat, bas.lon], [lat, lon]]), { padding: [70, 70], maxZoom: 13 });
+        } else {
+          harita.panTo(konum);
+        }
+      }
+    }
+
+    function aracMevcutKonumu(a) {
+      if (a.sim) return { lat: a.sim.mevcutLat, lon: a.sim.mevcutLon };
+      return { lat: a.sonGercek.lat, lon: a.sonGercek.lon };
+    }
+
+    function overlayKapat() {
+      hedefSecimModunuKapat();
+      onizlemeTemizle();
+      seciliAracId = null;
+      seciliHedef = null;
+      yonlendirmePaneliAcik = false;
+      overlayHata = "";
+      document.getElementById("sim-overlay").classList.remove("acik");
+      aracListesiniCiz();
+    }
+
+    function overlayAc(aracId, odaklan) {
+      const a = canliAraclar[aracId];
+      if (!a) return;
+      if (seciliAracId !== aracId) {
+        hedefSecimModunuKapat();
+        onizlemeTemizle();
+        seciliHedef = null;
+        yonlendirmePaneliAcik = false;
+        overlayHata = "";
+        aktifSekme = "harita";
+        ilFiltreMetni = "";
+        koordinatGirdiLat = "";
+        koordinatGirdiLon = "";
+      }
+      seciliAracId = aracId;
+      if (odaklan) {
+        const k = aracMevcutKonumu(a);
+        harita.panTo([k.lat, k.lon], { animate: true });
+      }
+      document.getElementById("sim-overlay").classList.add("acik");
+      overlayYenile();
+      aracListesiniCiz();
+    }
+
+    function aracPinBagla(a) {
+      const tikla = e => {
+        if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+        overlayAc(a.id, false);
+      };
+      a.isaret.off("click").on("click", tikla);
+      const tt = a.isaret.getTooltip();
+      if (tt) {
+        tt.off("click").on("click", tikla);
+      }
+    }
+
+    // SSE paketini işle — aktif simülasyonu olan araçların konumunu EZMEZ, gerçek konumu yedekte tutar
+    window.canliGuncelle = function (liste) {
+      if (!Array.isArray(liste)) return;
+      document.getElementById("hud-arac-sayisi").textContent = String(liste.length);
+
+      const gelenIdler = new Set();
+      let seciliDurumDegisti = false;
+      let seciliUygunlukDegisti = false;
+
+      for (const n of liste) {
+        if (typeof n.lat !== "number" || typeof n.lon !== "number" || isNaN(n.lat) || isNaN(n.lon)) continue;
+        gelenIdler.add(n.id);
+        const gercek = {
+          id: n.id,
+          plate: n.plate || n.id,
+          status: n.status || "",
+          statusText: n.statusText || n.status || "",
+          lat: n.lat,
+          lon: n.lon,
+          speedKmh: n.speedKmh || 0,
+          timestampIso: n.timestampIso || "",
+          ekMetin: n.ekMetin || "",
+          etiket: n.etiket || (n.plate || n.id),
+          renk: n.renk || "#2d73d2"
+        };
+
+        let a = canliAraclar[n.id];
+        if (!a) {
+          const konum = L.latLng(gercek.lat, gercek.lon);
+          const m = L.marker(konum, { icon: ikonOlustur(gercek.renk), riseOnHover: true })
+            .bindTooltip(gercek.etiket, { permanent: true, direction: "top", interactive: true, className: "arac-etiket" })
+            .addTo(harita);
+          const iz = L.polyline([konum], { color: gercek.renk, weight: 3, opacity: 0.65 }).addTo(harita);
+          a = canliAraclar[n.id] = {
+            id: n.id,
+            sonGercek: gercek,
+            gorunenLat: gercek.lat,
+            gorunenLon: gercek.lon,
+            isaret: m,
+            iz: iz,
+            renk: gercek.renk,
+            sim: null,
+            bekleyenIstekId: 0
+          };
+          aracPinBagla(a);
+        } else {
+          const oncekiStatus = a.sonGercek.status;
+          const oncekiStatusText = a.sonGercek.statusText;
+          const oncekiRenk = a.sonGercek.renk;
+          const konumDegisti = mesafeKm(a.sonGercek.lat, a.sonGercek.lon, gercek.lat, gercek.lon) > 0.03;
+          a.sonGercek = gercek;
+          if (n.id === seciliAracId && !a.sim) {
+            if (oncekiStatus !== gercek.status || oncekiStatusText !== gercek.statusText || oncekiRenk !== gercek.renk) {
+              seciliDurumDegisti = true;
+            }
+            if (simBaslatilabilirMi(oncekiStatus) !== simBaslatilabilirMi(gercek.status)) {
+              seciliUygunlukDegisti = true;
+            }
+          }
+          if (a.sim) {
+            // Simülasyon çalışırken veya hedefteyken gerçek sunucu güncellemesini sadece işaretle
+            if (konumDegisti) a.sim.sunucuGuncellendi = true;
+          } else {
+            a.isaret.setTooltipContent(gercek.etiket);
+            if (a.renk !== gercek.renk) {
+              a.isaret.setIcon(ikonOlustur(gercek.renk));
+              a.iz.setStyle({ color: gercek.renk });
+              a.renk = gercek.renk;
+            }
+            const noktalar = a.iz.getLatLngs();
+            const son = noktalar[noktalar.length - 1];
+            if (!son || mesafeKm(son.lat, son.lng, gercek.lat, gercek.lon) > 0.01) {
+              noktalar.push(L.latLng(gercek.lat, gercek.lon));
+              if (noktalar.length > 30) noktalar.shift();
+              a.iz.setLatLngs(noktalar);
+            }
+          }
+        }
+      }
+
+      // Sunucu akışından düşen (silinen / konumu temizlenen) hayalet araç pinlerini kaldır
+      let silinenOldu = false;
+      for (const eskiId of Object.keys(canliAraclar)) {
+        if (gelenIdler.has(eskiId)) continue;
+        const eski = canliAraclar[eskiId];
+        if (eski.bekleyenIstekId) {
+          eski.bekleyenIstekId = 0;
+          csharpMesaj({ tip: "rota_iptal", aracId: eskiId });
+        }
+        if (eski.sim) {
+          simKatmanlariniKaldir(eski.sim);
+          bildirimGoster(eski.sonGercek.plate + " artık canlı akışta değil; simülasyon kapatıldı.");
+        }
+        harita.removeLayer(eski.isaret);
+        harita.removeLayer(eski.iz);
+        if (takipEdilenAracId === eskiId) takipEdilenAracId = null;
+        if (seciliAracId === eskiId) overlayKapat();
+        delete canliAraclar[eskiId];
+        silinenOldu = true;
+      }
+      if (silinenOldu) simDurumunuBildir();
+
+      cakisanKonumlariDagit();
+      aracListesiniCiz();
+
       if (ilkCanliPaket && liste.length > 0) {
         ilkCanliPaket = false;
         const sinir = L.latLngBounds(liste.map(n => [n.lat, n.lon]));
-        harita.fitBounds(sinir, { padding: [80, 80], maxZoom: 14 });
+        harita.fitBounds(sinir, { padding: [80, 80], maxZoom: 13 });
+      }
+
+      if (seciliAracId && canliAraclar[seciliAracId] && !canliAraclar[seciliAracId].sim) {
+        const a = canliAraclar[seciliAracId];
+        if (seciliUygunlukDegisti) {
+          if (!simBaslatilabilirMi(a.sonGercek.status)) {
+            hedefSecimModunuKapat();
+            onizlemeTemizle();
+          }
+          overlayYenile();
+        } else {
+          // Form girdilerini bozmadan meta satırını ve durum rozetini canlı güncelle
+          const alt = document.getElementById("ov-alt-bilgi");
+          if (alt) alt.textContent = enYakinIlAdi(a.sonGercek.lat, a.sonGercek.lon) + " · " + koordYazi(a.sonGercek.lat, a.sonGercek.lon) + (a.sonGercek.ekMetin ? " · " + a.sonGercek.ekMetin : "");
+          if (seciliDurumDegisti) {
+            const rozetEl = document.getElementById("ov-durum-rozet");
+            if (rozetEl) {
+              rozetEl.textContent = a.sonGercek.statusText;
+              rozetEl.style.background = a.sonGercek.renk;
+            }
+          }
+        }
       }
     };
 
-    // Yer arama (OpenStreetMap Nominatim, yalnızca Türkiye)
+    // ==================== OSRM Rota İsteme ve Yanıt İşleme ====================
+    function rotaIstegiGonder(aracId, yonlendirme) {
+      const a = canliAraclar[aracId];
+      if (!a) return;
+      if (!simBaslatilabilirMi(a.sonGercek.status)) {
+        overlayHata = a.sonGercek.plate + " şu an “" + a.sonGercek.statusText + "” durumunda olduğu için yol simülasyonu başlatılamaz.";
+        overlayYenile();
+        return;
+      }
+      if (!seciliHedef) {
+        overlayHata = "Lütfen önce bir hedef seçin.";
+        overlayYenile();
+        return;
+      }
+
+      const bas = aracMevcutKonumu(a);
+      const kusM = mesafeKm(bas.lat, bas.lon, seciliHedef.lat, seciliHedef.lon) * 1000;
+      if (kusM < 50) {
+        overlayHata = "Hedef mevcut araç konumuna çok yakın (en az 50 m uzaklıkta bir nokta seçin).";
+        overlayYenile();
+        return;
+      }
+
+      const istekId = ++sonIstekNo;
+      a.bekleyenIstekId = istekId;
+      a.bekleyenIzUzunlugu = a.sim && a.sim.izNoktalari ? a.sim.izNoktalari.length : 0;
+      overlayHata = "";
+      hedefSecimModunuKapat();
+      overlayYenile();
+
+      csharpMesaj({
+        tip: "rota_iste",
+        istekId,
+        aracId,
+        baslangicLat: bas.lat,
+        baslangicLon: bas.lon,
+        hedefLat: seciliHedef.lat,
+        hedefLon: seciliHedef.lon,
+        hedefEtiket: seciliHedef.etiket || enYakinIlAdi(seciliHedef.lat, seciliHedef.lon),
+        yonlendirme: !!yonlendirme
+      });
+    }
+
+    function bekleyenRotayiIptalEt(aracId) {
+      const a = canliAraclar[aracId];
+      if (!a || !a.bekleyenIstekId) return;
+      a.bekleyenIstekId = 0;
+      csharpMesaj({ tip: "rota_iptal", aracId });
+      overlayYenile();
+    }
+
+    window.osrmRotaYaniti = function (yanit) {
+      const a = canliAraclar[yanit.aracId];
+      if (!a) return;
+      // Eski/iptal edilmiş istek yanıtını yok say
+      if (a.bekleyenIstekId !== yanit.istekId) return;
+      a.bekleyenIstekId = 0;
+
+      // Backend'den dönen taze durum bilgisini harita verisine yansıt
+      if (yanit.guncelStatus) {
+        a.sonGercek.status = yanit.guncelStatus;
+        if (yanit.guncelStatusText) a.sonGercek.statusText = yanit.guncelStatusText;
+        if (yanit.guncelRenk) {
+          a.sonGercek.renk = yanit.guncelRenk;
+          if (!a.sim && a.renk !== yanit.guncelRenk) {
+            a.isaret.setIcon(ikonOlustur(yanit.guncelRenk));
+            a.iz.setStyle({ color: yanit.guncelRenk });
+            a.renk = yanit.guncelRenk;
+          }
+        }
+        aracListesiniCiz();
+      }
+
+      if (!yanit.basarili) {
+        if (seciliAracId === a.id) {
+          overlayHata = yanit.hata || "OSRM rotası hesaplanamadı.";
+          overlayYenile();
+        } else {
+          bildirimGoster(a.sonGercek.plate + ": " + (yanit.hata || "Rota hesaplanamadı."));
+        }
+        return;
+      }
+
+      let noktalar = Array.isArray(yanit.noktalar) ? yanit.noktalar.slice() : [];
+      let kumSure = Array.isArray(yanit.kumulatifGercekSureS) ? yanit.kumulatifGercekSureS.slice() : [];
+      let kumMes = Array.isArray(yanit.kumulatifMesafeM) ? yanit.kumulatifMesafeM.slice() : [];
+      let toplamMesafeM = yanit.mesafeMetre;
+      let toplamGercekSureS = yanit.gercekSureSaniye;
+      const toplamSimSureS = yanit.simulasyonSureSaniye;
+      if (noktalar.length < 2) {
+        overlayHata = "OSRM geçerli bir yol geometrisi döndürmedi.";
+        overlayYenile();
+        return;
+      }
+
+      const oncekiSim = a.sim;
+      const simdiPerf = performance.now();
+      const simdiSaat = Date.now();
+      let baslangicSimS = 0;
+      let baslangicMesafeM = 0;
+
+      // Yoldayken yeniden yönlendirmede araç rota hesaplanırken ilerlediyse geriye sıçramasın
+      if (yanit.yonlendirme && oncekiSim && oncekiSim.durum === "running") {
+        const canliLat = oncekiSim.mevcutLat;
+        const canliLon = oncekiSim.mevcutLon;
+        let enYakinIdx = 0;
+        let enYakinKm = mesafeKm(canliLat, canliLon, noktalar[0][0], noktalar[0][1]);
+        const sinirIdx = Math.min(noktalar.length - 2, 80);
+        for (let i = 1; i <= sinirIdx; i++) {
+          if (kumMes[i] > 2500) break;
+          const d = mesafeKm(canliLat, canliLon, noktalar[i][0], noktalar[i][1]);
+          if (d < enYakinKm) {
+            enYakinKm = d;
+            enYakinIdx = i;
+          }
+        }
+        if (enYakinIdx > 0 && enYakinKm <= 0.35 && toplamGercekSureS > 0) {
+          baslangicSimS = (kumSure[enYakinIdx] / toplamGercekSureS) * toplamSimSureS;
+          baslangicMesafeM = kumMes[enYakinIdx];
+        } else if (mesafeKm(canliLat, canliLon, noktalar[0][0], noktalar[0][1]) > 0.04) {
+          const ekM = mesafeKm(canliLat, canliLon, noktalar[0][0], noktalar[0][1]) * 1000;
+          const ekS = Math.max(1, ekM / 15.0);
+          noktalar.unshift([canliLat, canliLon]);
+          kumMes = [0].concat(kumMes.map(m => m + ekM));
+          kumSure = [0].concat(kumSure.map(s => s + ekS));
+          toplamMesafeM += ekM;
+          toplamGercekSureS += ekS;
+        }
+      }
+
+      const basKonum = baslangicSimS > 0
+        ? [oncekiSim.mevcutLat, oncekiSim.mevcutLon]
+        : noktalar[0];
+      const sonKonum = noktalar[noktalar.length - 1];
+      const basEtiket = enYakinIlAdi(basKonum[0], basKonum[1]);
+      const hedEtiket = yanit.hedefEtiket || enYakinIlAdi(yanit.hedefLat, yanit.hedefLon);
+
+      // Önceki simülasyon katmanlarını temizle; yoldayken yönlendirmede güncel konuma kadar olan izi koru
+      let gecmisIzNoktalari = [L.latLng(basKonum[0], basKonum[1])];
+      let yolBaslangicSaatMs = simdiSaat;
+      let korunanOynatmaHizi = 1;
+      if (oncekiSim) {
+        if (yanit.yonlendirme && oncekiSim.izNoktalari && oncekiSim.izNoktalari.length > 0) {
+          gecmisIzNoktalari = oncekiSim.izNoktalari.slice(-400);
+          gecmisIzNoktalari.push(L.latLng(basKonum[0], basKonum[1]));
+          yolBaslangicSaatMs = oncekiSim.mevcutYolZamaniMs || simdiSaat;
+          korunanOynatmaHizi = oncekiSim.oynatmaHizi || 1;
+        }
+        simKatmanlariniKaldir(oncekiSim);
+      }
+
+      // Kalan planlı gerçek yol çizgisi (kesikli açık mavi)
+      const kalanRota = L.polyline(noktalar, {
+        color: "#38bdf8", weight: 4, opacity: 0.72, dashArray: "8 6", smoothFactor: 1.5
+      }).addTo(harita);
+
+      // Kat edilen iz çizgisi (parlak amber)
+      a.iz.setStyle({ color: "#f59e0b", weight: 4, opacity: 0.92 });
+      a.iz.setLatLngs(gecmisIzNoktalari);
+
+      // Eğer hedef nokta en yakın karayolundan >100m uzaktaysa ince noktalı bağlantı çiz
+      let sapmaCizgisi = null;
+      if (yanit.hedefYolSapmaM > 100) {
+        sapmaCizgisi = L.polyline([sonKonum, [yanit.hedefLat, yanit.hedefLon]], {
+          color: "#94a3b8", weight: 2, dashArray: "3 5", opacity: 0.8
+        }).addTo(harita);
+      }
+
+      // Hedef pini (tıklayınca aracın simülasyon overlay'ini açar)
+      const hedefIsaret = L.marker([yanit.hedefLat, yanit.hedefLon], {
+        icon: hedefIkonOlustur("#c62f2f", false), zIndexOffset: 600
+      })
+        .bindTooltip("Hedef (" + a.sonGercek.plate + "): " + hedEtiket, { direction: "top" })
+        .addTo(harita);
+      hedefIsaret.on("click", e => {
+        if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+        overlayAc(a.id, false);
+      });
+
+      const ilkAci = yonAcisi(noktalar[0][0], noktalar[0][1], noktalar[1][0], noktalar[1][1]);
+      const sim = {
+        durum: "running", // "running" | "paused" | "arrived"
+        noktalar,
+        kumSure,
+        kumMes,
+        toplamMesafeM: toplamMesafeM,
+        toplamGercekSureS: toplamGercekSureS,
+        toplamSimSureS: toplamSimSureS,
+        hedefYolSapmaM: yanit.hedefYolSapmaM || 0,
+        basEtiket,
+        hedEtiket,
+        hedefLat: yanit.hedefLat,
+        hedefLon: yanit.hedefLon,
+        birikenSimS: baslangicSimS,
+        sonTickMs: simdiPerf,
+        oynatmaHizi: korunanOynatmaHizi,
+        yolBaslangicSaatMs,
+        mevcutYolZamaniMs: yolBaslangicSaatMs,
+        mevcutLat: basKonum[0],
+        mevcutLon: basKonum[1],
+        mevcutMesafeM: baslangicMesafeM,
+        mevcutHizKmh: oncekiSim && yanit.yonlendirme ? oncekiSim.mevcutHizKmh : 0,
+        sonAci: ilkAci,
+        sonIkonAci: ilkAci,
+        izNoktalari: gecmisIzNoktalari,
+        sonIzEklemeMs: simdiPerf,
+        kalanRota,
+        hedefIsaret,
+        sapmaCizgisi,
+        sunucuGuncellendi: false
+      };
+
+      a.sim = sim;
+      a.isaret.setLatLng([sim.mevcutLat, sim.mevcutLon]);
+      a.isaret.setIcon(simIkonOlustur(ilkAci, "running"));
+      a.isaret.setZIndexOffset(900);
+      const tt = a.isaret.getTooltip();
+      if (tt) {
+        tt.options.className = "arac-etiket sim-etiket";
+        if (tt.getElement()) {
+          tt.getElement().classList.add("sim-etiket");
+          tt.getElement().classList.remove("ulasti-etiket");
+        }
+      }
+
+      onizlemeTemizle();
+      seciliHedef = null;
+      yonlendirmePaneliAcik = false;
+      overlayHata = "";
+
+      // Tüm yeni rotayı ekrana sığdır
+      const sinir = L.latLngBounds(noktalar);
+      sinir.extend([yanit.hedefLat, yanit.hedefLon]);
+      harita.fitBounds(sinir, { padding: [70, 70], maxZoom: 14 });
+
+      const kmYazi = (sim.toplamMesafeM / 1000).toFixed(1) + " km";
+      bildirimGoster(
+        a.sonGercek.plate + ": " + (yanit.yonlendirme ? "Yeniden yönlendirildi → " : "")
+        + hedEtiket + " (" + kmYazi + " · " + sureBicimle(sim.toplamSimSureS) + ")"
+      );
+
+      simDurumunuBildir();
+      if (seciliAracId === a.id) overlayYenile();
+      animasyonBaslat();
+    };
+
+    function simKatmanlariniKaldir(sim) {
+      if (!sim) return;
+      if (sim.kalanRota) harita.removeLayer(sim.kalanRota);
+      if (sim.hedefIsaret) harita.removeLayer(sim.hedefIsaret);
+      if (sim.sapmaCizgisi) harita.removeLayer(sim.sapmaCizgisi);
+    }
+
+    function simulasyonuIptalEt(aracId, sessiz) {
+      const a = canliAraclar[aracId];
+      if (!a) return;
+      bekleyenRotayiIptalEt(aracId);
+      if (!a.sim) return;
+
+      simKatmanlariniKaldir(a.sim);
+      a.sim = null;
+      if (takipEdilenAracId === aracId) takipEdilenAracId = null;
+
+      // Aracı gerçek veritabanı konumuna ve görünümüne geri döndür
+      a.isaret.setIcon(ikonOlustur(a.sonGercek.renk));
+      a.isaret.setZIndexOffset(0);
+      a.isaret.setTooltipContent(a.sonGercek.etiket);
+      const tt = a.isaret.getTooltip();
+      if (tt) {
+        tt.options.className = "arac-etiket";
+        if (tt.getElement()) {
+          tt.getElement().classList.remove("sim-etiket", "ulasti-etiket");
+        }
+      }
+      a.renk = a.sonGercek.renk;
+      a.iz.setStyle({ color: a.sonGercek.renk, weight: 3, opacity: 0.65 });
+      a.iz.setLatLngs([L.latLng(a.sonGercek.lat, a.sonGercek.lon)]);
+
+      cakisanKonumlariDagit();
+      yonlendirmePaneliAcik = false;
+      hedefSecimModunuKapat();
+      onizlemeTemizle();
+      seciliHedef = null;
+      overlayHata = "";
+
+      if (!sessiz) bildirimGoster(a.sonGercek.plate + ": Simülasyon iptal edildi, gerçek konuma dönüldü.");
+      simDurumunuBildir();
+      if (seciliAracId === aracId) overlayYenile();
+    }
+
+    function tumSimulasyonlariIptalEt() {
+      for (const id of Object.keys(canliAraclar)) {
+        if (canliAraclar[id].sim || canliAraclar[id].bekleyenIstekId) {
+          simulasyonuIptalEt(id, true);
+        }
+      }
+      bildirimGoster("Tüm simülasyonlar iptal edildi.");
+    }
+
+    function duraklatDevamEt(aracId) {
+      const a = canliAraclar[aracId];
+      if (!a || !a.sim || a.sim.durum === "arrived") return;
+      const sim = a.sim;
+      if (sim.durum === "running") {
+        sim.durum = "paused";
+        sim.mevcutHizKmh = 0;
+        a.isaret.setIcon(simIkonOlustur(sim.sonAci, "paused"));
+        a.isaret.setTooltipContent(a.sonGercek.plate + " · Duraklatıldı · " + kisaSaatBicimle(sim.mevcutYolZamaniMs, sim.yolBaslangicSaatMs));
+      } else {
+        sim.durum = "running";
+        sim.sonTickMs = performance.now();
+        a.isaret.setIcon(simIkonOlustur(sim.sonAci, "running"));
+        animasyonBaslat();
+      }
+      simDurumunuBildir();
+      if (seciliAracId === aracId) overlayYenile();
+    }
+
+    function oynatmaHiziniAyarla(aracId, hiz) {
+      const a = canliAraclar[aracId];
+      if (!a || !a.sim) return;
+      a.sim.oynatmaHizi = hiz;
+      if (seciliAracId === aracId) overlayYenile();
+    }
+
+    // ==================== Animasyon Döngüsü ====================
+    let animCerId = null;
+    let sonDomGuncellemeMs = 0;
+
+    function animasyonBaslat() {
+      if (animCerId != null) return;
+      animCerId = requestAnimationFrame(animasyonAdimi);
+    }
+
+    function animasyonAdimi(simdiMs) {
+      animCerId = null;
+      let calisanVar = false;
+      const domGuncelle = (simdiMs - sonDomGuncellemeMs) >= 250;
+      if (domGuncelle) sonDomGuncellemeMs = simdiMs;
+
+      for (const a of Object.values(canliAraclar)) {
+        const sim = a.sim;
+        if (!sim || sim.durum !== "running") continue;
+
+        const dtS = Math.max(0, (simdiMs - sim.sonTickMs) / 1000);
+        sim.sonTickMs = simdiMs;
+        sim.birikenSimS += dtS * sim.oynatmaHizi;
+
+        const oran = sim.toplamSimSureS > 0 ? Math.min(1, sim.birikenSimS / sim.toplamSimSureS) : 1;
+        const hedefRealS = oran * sim.toplamGercekSureS;
+        const ornek = rotadaOrnekle(sim, hedefRealS);
+
+        sim.mevcutLat = ornek.lat;
+        sim.mevcutLon = ornek.lon;
+        sim.mevcutMesafeM = ornek.distM;
+        sim.mevcutHizKmh = sim.mevcutHizKmh > 0 ? (0.25 * ornek.hizKmh + 0.75 * sim.mevcutHizKmh) : ornek.hizKmh;
+        sim.mevcutYolZamaniMs = sim.yolBaslangicSaatMs + ornek.realS * 1000;
+        sim.sonAci = ornek.aci;
+
+        a.isaret.setLatLng([ornek.lat, ornek.lon]);
+
+        // Yön değişimi >= 4 derece ise ikonu döndür
+        const aciFark = Math.abs(((ornek.aci - sim.sonIkonAci + 540) % 360) - 180);
+        if (aciFark >= 4) {
+          sim.sonIkonAci = ornek.aci;
+          a.isaret.setIcon(simIkonOlustur(ornek.aci, "running"));
+        }
+
+        // Kat edilen izi performanslı şekilde güncelle
+        if ((simdiMs - sim.sonIzEklemeMs) >= 160 || oran >= 1) {
+          sim.sonIzEklemeMs = simdiMs;
+          const sonN = sim.izNoktalari[sim.izNoktalari.length - 1];
+          if (!sonN || mesafeKm(sonN.lat, sonN.lng, ornek.lat, ornek.lon) > 0.015) {
+            sim.izNoktalari.push(L.latLng(ornek.lat, ornek.lon));
+            if (sim.izNoktalari.length > 650) {
+              // Yoğun izi her 2. noktayı atarak seyrelt (şekli korur)
+              const yeni = [];
+              for (let k = 0; k < sim.izNoktalari.length; k += 2) yeni.push(sim.izNoktalari[k]);
+              yeni.push(sim.izNoktalari[sim.izNoktalari.length - 1]);
+              sim.izNoktalari = yeni;
+            }
+            a.iz.setLatLngs(sim.izNoktalari);
+          }
+        }
+
+        if (takipEdilenAracId === a.id) {
+          harita.panTo([ornek.lat, ornek.lon], { animate: false });
+        }
+
+        if (oran >= 1) {
+          sim.durum = "arrived";
+          sim.mevcutHizKmh = 0;
+          sim.mevcutMesafeM = sim.toplamMesafeM;
+          sim.mevcutYolZamaniMs = sim.yolBaslangicSaatMs + sim.toplamGercekSureS * 1000;
+          if (takipEdilenAracId === a.id) takipEdilenAracId = null;
+
+          a.isaret.setIcon(simIkonOlustur(0, "arrived"));
+          a.isaret.setTooltipContent(a.sonGercek.plate + " · Hedefe ulaştı · " + kisaSaatBicimle(sim.mevcutYolZamaniMs, sim.yolBaslangicSaatMs));
+          const tt = a.isaret.getTooltip();
+          if (tt) {
+            tt.options.className = "arac-etiket ulasti-etiket";
+            if (tt.getElement()) {
+              tt.getElement().classList.remove("sim-etiket");
+              tt.getElement().classList.add("ulasti-etiket");
+            }
+          }
+          if (sim.hedefIsaret) sim.hedefIsaret.setIcon(hedefIkonOlustur("#2e9e5b", false));
+          if (sim.kalanRota) sim.kalanRota.setStyle({ opacity: 0.25 });
+
+          bildirimGoster(a.sonGercek.plate + " hedefine ulaştı (" + sim.hedEtiket + ").", 5000);
+          simDurumunuBildir();
+          if (seciliAracId === a.id) overlayYenile();
+        } else {
+          calisanVar = true;
+          if (domGuncelle) {
+            a.isaret.setTooltipContent(
+              a.sonGercek.plate + " · " + Math.round(sim.mevcutHizKmh) + " km/s · "
+              + kisaSaatBicimle(sim.mevcutYolZamaniMs, sim.yolBaslangicSaatMs)
+            );
+          }
+        }
+      }
+
+      if (domGuncelle && seciliAracId) {
+        const secili = canliAraclar[seciliAracId];
+        if (secili && secili.sim && secili.sim.durum === "running") {
+          aktifTelemetriGuncelle(secili);
+        }
+      }
+
+      if (calisanVar) animCerId = requestAnimationFrame(animasyonAdimi);
+    }
+
+    // ==================== Sol Üst Araç Listesi ====================
+    function aracListesiniCiz() {
+      const kapsayici = document.getElementById("arac-listesi");
+      const araclar = Object.values(canliAraclar).sort((x, y) => {
+        const ox = x.sim ? (x.sim.durum === "running" ? 0 : 1) : 2;
+        const oy = y.sim ? (y.sim.durum === "running" ? 0 : 1) : 2;
+        if (ox !== oy) return ox - oy;
+        return String(x.sonGercek.plate).localeCompare(String(y.sonGercek.plate), "tr");
+      });
+
+      if (araclar.length === 0) {
+        const konumsuzNot = konumsuzAracSayisi > 0
+          ? '<div class="liste-bos" style="padding-top:2px;color:#b45309">Konumu kayıtlı olmayan ' + konumsuzAracSayisi + ' araç haritada gösterilmiyor.</div>'
+          : '';
+        kapsayici.innerHTML = '<div class="liste-bos">Henüz konumu kayıtlı araç bulunmuyor.</div>' + konumsuzNot;
+        return;
+      }
+
+      let simVar = false;
+      let html = "";
+      for (const a of araclar) {
+        if (a.sim) simVar = true;
+        const seciliSinif = seciliAracId === a.id ? " secili" : "";
+        let noktaRenk = a.sonGercek.renk;
+        let sagMetin = a.sonGercek.statusText;
+        let sagSinif = "";
+        if (a.sim) {
+          if (a.sim.durum === "running") {
+            const yuzde = Math.min(99, Math.round((a.sim.birikenSimS / Math.max(1, a.sim.toplamSimSureS)) * 100));
+            noktaRenk = "#f59e0b";
+            sagMetin = "● Yolda %" + yuzde;
+            sagSinif = " sim";
+          } else if (a.sim.durum === "paused") {
+            noktaRenk = "#d48806";
+            sagMetin = "⏸ Duraklatıldı";
+            sagSinif = " sim";
+          } else {
+            noktaRenk = "#2e9e5b";
+            sagMetin = "✓ Hedefe ulaştı";
+            sagSinif = " ulasti";
+          }
+        }
+        html += '<div class="arac-satir' + seciliSinif + '" data-arac-id="' + htmlKacis(a.id) + '">'
+              + '<div class="arac-satir-sol"><span class="durum-nokta" style="background:' + noktaRenk + '"></span>'
+              + '<span class="arac-plaka">' + htmlKacis(a.sonGercek.plate) + '</span></div>'
+              + '<span class="arac-etiket-sag' + sagSinif + '">' + htmlKacis(sagMetin) + '</span></div>';
+      }
+
+      if (konumsuzAracSayisi > 0) {
+        html += '<div class="liste-alt" style="font-size:11.5px;color:#64748b;padding:6px 4px 2px">'
+              + 'Konumu kayıtlı olmayan ' + konumsuzAracSayisi + ' araç haritada gösterilmiyor.</div>';
+      }
+      if (simVar) {
+        html += '<div class="liste-alt"><button class="btn btn-tehlike btn-kucuk" style="width:100%" id="btn-tumunu-iptal" type="button">Tüm Simülasyonları İptal Et</button></div>';
+      }
+      kapsayici.innerHTML = html;
+
+      kapsayici.querySelectorAll(".arac-satir").forEach(satir => {
+        satir.addEventListener("click", () => {
+          aracListesiAcik = false;
+          kapsayici.classList.remove("acik");
+          overlayAc(satir.dataset.aracId, true);
+        });
+      });
+      const btnTum = document.getElementById("btn-tumunu-iptal");
+      if (btnTum) btnTum.addEventListener("click", tumSimulasyonlariIptalEt);
+    }
+
+    // ==================== Overlay Render & Telemetri Güncelleme ====================
+    function yakinAraclariBul(a) {
+      const k = aracMevcutKonumu(a);
+      return Object.values(canliAraclar).filter(d => {
+        if (d.id === a.id) return false;
+        const dk = aracMevcutKonumu(d);
+        return mesafeKm(k.lat, k.lon, dk.lat, dk.lon) < 0.12;
+      });
+    }
+
+    function hedefSeciciHtml(a, yonlendirme) {
+      const bas = aracMevcutKonumu(a);
+      const yukleniyor = a.bekleyenIstekId > 0;
+      const ilAraKucuk = ilFiltreMetni.toLocaleLowerCase("tr-TR");
+      const filtreliIller = sehirListesi.filter(s => !ilAraKucuk || s.ad.toLocaleLowerCase("tr-TR").includes(ilAraKucuk));
+
+      let icerik = "";
+      if (aktifSekme === "harita") {
+        icerik = '<button id="btn-harita-isaretle" class="btn btn-ikincil' + (hedefSecimModu ? ' aktif-secim' : '') + '" type="button">'
+               + (hedefSecimModu ? '● Haritada Tıklama Aktif (Vazgeç)' : 'Haritada Hedef Nokta İşaretle') + '</button>'
+               + '<div class="satir-ara" style="margin-top:7px">'
+               + '<input id="ov-yer-ara" class="girdi" placeholder="Yer ara (ör. Elbistan, Hatay)" value="' + htmlKacis(haritaAramaMetni) + '">'
+               + '<button id="btn-ov-yer-ara" class="btn btn-ikincil btn-kucuk" type="button">Ara</button></div>';
+      } else if (aktifSekme === "il") {
+        let secenekler = "";
+        for (const s of filtreliIller) {
+          const seciliMi = seciliHedef && seciliHedef.etiket === s.ad ? " selected" : "";
+          const m = Math.round(mesafeKm(bas.lat, bas.lon, s.lat, s.lon));
+          secenekler += '<option value="' + s.kod + '"' + seciliMi + '>' + htmlKacis(s.ad) + ' (~' + m + ' km)</option>';
+        }
+        if (!secenekler) secenekler = '<option disabled>Eşleşen il bulunamadı</option>';
+        icerik = '<input id="ov-il-ara" class="girdi" placeholder="İl filtrele (81 il)..." value="' + htmlKacis(ilFiltreMetni) + '" style="margin-bottom:6px">'
+               + '<select id="ov-il-sec" class="il-liste" size="6">' + secenekler + '</select>';
+      } else {
+        icerik = '<div class="satir-2">'
+               + '<div><label class="alan-etiket">Enlem (Lat)</label>'
+               + '<input id="ov-lat" class="girdi" placeholder="39.9300" value="' + htmlKacis(koordinatGirdiLat) + '"></div>'
+               + '<div><label class="alan-etiket">Boylam (Lon)</label>'
+               + '<input id="ov-lon" class="girdi" placeholder="32.8600" value="' + htmlKacis(koordinatGirdiLon) + '"></div></div>'
+               + '<button id="btn-koord-onizle" class="btn btn-ikincil" style="margin-top:7px" type="button">Koordinatı Haritada Önizle</button>';
+      }
+
+      let onizleme = '<div class="onizleme-kutu"><span class="soluk">Hedef henüz seçilmedi.</span></div>';
+      if (seciliHedef) {
+        const km = mesafeKm(bas.lat, bas.lon, seciliHedef.lat, seciliHedef.lon);
+        onizleme = '<div class="onizleme-kutu secili"><strong>Hedef:</strong> ' + htmlKacis(seciliHedef.etiket)
+                 + '<div class="soluk">' + koordYazi(seciliHedef.lat, seciliHedef.lon) + ' · ~' + km.toFixed(1) + ' km (kuş uçuşu)</div></div>';
+      }
+
+      const butonMetin = yonlendirme ? "Yeni Rotaya Yönlendir" : "OSRM Gerçek Yol ile Başlat";
+      const butonSinif = yonlendirme ? "btn-amber" : "btn-basari";
+
+      return '<div class="sekmeler">'
+           + '<button class="sekme-btn' + (aktifSekme === "harita" ? " aktif" : "") + '" data-sekme="harita" type="button">Haritadan Seç</button>'
+           + '<button class="sekme-btn' + (aktifSekme === "il" ? " aktif" : "") + '" data-sekme="il" type="button">İl Seç</button>'
+           + '<button class="sekme-btn' + (aktifSekme === "koordinat" ? " aktif" : "") + '" data-sekme="koordinat" type="button">Koordinat Gir</button>'
+           + '</div>'
+           + '<div>' + icerik + '</div>'
+           + onizleme
+           + '<div class="bilgi-kutu">OSRM gerçek karayolları kullanılır; yol uzunluğuna göre ortalama 2–5 dk sürecek şekilde zaman damgaları uyarlanır.</div>'
+           + '<div id="ov-hata" class="hata-kutu' + (overlayHata ? " acik" : "") + '">' + htmlKacis(overlayHata) + '</div>'
+           + (yukleniyor
+               ? '<div class="satir-ara"><button class="btn btn-ana" disabled type="button"><span class="doner"></span> Rota hesaplanıyor...</button>'
+                 + '<button id="btn-rota-iptal" class="btn btn-ikincil btn-kucuk" type="button">İptal</button></div>'
+               : '<button id="btn-sim-baslat" class="btn ' + butonSinif + '"' + (!seciliHedef ? ' disabled' : '') + ' type="button">' + butonMetin + '</button>');
+    }
+
+    function overlayYenile() {
+      const ov = document.getElementById("sim-overlay");
+      if (!seciliAracId || !canliAraclar[seciliAracId]) {
+        ov.classList.remove("acik");
+        return;
+      }
+
+      const a = canliAraclar[seciliAracId];
+      const sim = a.sim;
+      const yakinlar = yakinAraclariBul(a);
+
+      let rozetRenk = a.sonGercek.renk;
+      let rozetYazi = a.sonGercek.statusText;
+      if (sim) {
+        if (sim.durum === "running") { rozetRenk = "#e08a1e"; rozetYazi = "Simülasyon · Yolda"; }
+        else if (sim.durum === "paused") { rozetRenk = "#a16207"; rozetYazi = "Simülasyon · Duraklatıldı"; }
+        else { rozetRenk = "#2e9e5b"; rozetYazi = "Hedefe Ulaştı"; }
+      }
+
+      const k = aracMevcutKonumu(a);
+      const altYazi = sim
+        ? (enYakinIlAdi(k.lat, k.lon) + " · " + koordYazi(k.lat, k.lon))
+        : (enYakinIlAdi(a.sonGercek.lat, a.sonGercek.lon) + " · " + koordYazi(a.sonGercek.lat, a.sonGercek.lon) + (a.sonGercek.ekMetin ? " · " + a.sonGercek.ekMetin : ""));
+
+      let yakinHtml = "";
+      if (yakinlar.length > 0) {
+        yakinHtml = '<div class="yakin-serit">Bu konumda başka araçlar da var:<div class="yakin-cipler">'
+                  + yakinlar.map(d => '<button class="yakin-cip" data-yakin-id="' + htmlKacis(d.id) + '" type="button">' + htmlKacis(d.sonGercek.plate) + '</button>').join("")
+                  + '</div></div>';
+      }
+
+      let govdeHtml = yakinHtml;
+
+      if (!sim) {
+        if (!simBaslatilabilirMi(a.sonGercek.status)) {
+          const sebep = a.sonGercek.status === "MAINTENANCE"
+            ? "Bu araç şu an Bakımda durumunda. Bakımdaki araçlar için yol simülasyonu başlatılamaz."
+            : "Bu araç şu an Kullanımda durumunda. Görevdeki araçlar için yeni yol simülasyonu başlatılamaz.";
+          govdeHtml += '<div class="bolum-baslik">Yol Simülasyonu Devre Dışı</div>'
+                     + '<div class="hata-kutu acik">' + htmlKacis(sebep) + '</div>'
+                     + (overlayHata && overlayHata !== sebep ? '<div class="hata-kutu acik">' + htmlKacis(overlayHata) + '</div>' : '');
+        } else {
+          govdeHtml += '<div class="bolum-baslik">İstemci Tarafı Yol Simülasyonu</div>'
+                     + hedefSeciciHtml(a, false);
+        }
+      } else if (sim.durum === "running" || sim.durum === "paused") {
+        const kalanSimS = Math.max(0, (sim.toplamSimSureS - sim.birikenSimS) / sim.oynatmaHizi);
+        const yuzde = Math.min(100, (sim.birikenSimS / Math.max(1, sim.toplamSimSureS)) * 100);
+        const carpan = Math.max(1, Math.round((sim.toplamGercekSureS / Math.max(1, sim.toplamSimSureS)) * sim.oynatmaHizi));
+        const varisMs = sim.yolBaslangicSaatMs + sim.toplamGercekSureS * 1000;
+        const takipAktif = takipEdilenAracId === a.id;
+
+        govdeHtml += '<div class="rota-ozet">' + htmlKacis(sim.basEtiket) + ' → ' + htmlKacis(sim.hedEtiket) + '</div>'
+                   + '<div><div class="ilerleme-bar"><div id="tel-bar" class="ilerleme-dolgu" style="width:' + yuzde.toFixed(1) + '%"></div></div>'
+                   + '<div class="ilerleme-yazi"><span id="tel-mesafe">' + (sim.mevcutMesafeM / 1000).toFixed(1) + ' / ' + (sim.toplamMesafeM / 1000).toFixed(1) + ' km</span>'
+                   + '<span id="tel-yuzde">%' + Math.round(yuzde) + '</span></div></div>'
+                   + '<div class="telemetri-grid">'
+                   + '<div class="tel-kart"><div class="tel-etiket">Anlık Yol Hızı</div><div id="tel-hiz" class="tel-deger">' + Math.round(sim.mevcutHizKmh) + ' km/s</div><div class="tel-alt">OSRM segment hızı</div></div>'
+                   + '<div class="tel-kart"><div class="tel-etiket">Yol Zamanı</div><div id="tel-saat" class="tel-deger">' + saatDamgasiBicimle(sim.mevcutYolZamaniMs, sim.yolBaslangicSaatMs) + '</div><div class="tel-alt">Varış: ~' + kisaSaatBicimle(varisMs, sim.yolBaslangicSaatMs) + '</div></div>'
+                   + '<div class="tel-kart"><div class="tel-etiket">Gerçek Yol Süresi</div><div class="tel-deger">' + sureBicimle(sim.toplamGercekSureS) + '</div><div class="tel-alt">Zaman ölçeği ×' + carpan + '</div></div>'
+                   + '<div class="tel-kart"><div class="tel-etiket">Simülasyon Kalan</div><div id="tel-kalan" class="tel-deger">' + geriSayimBicimle(kalanSimS) + '</div><div class="tel-alt">Toplam ' + geriSayimBicimle(sim.toplamSimSureS / sim.oynatmaHizi) + '</div></div>'
+                   + '</div>';
+
+        if (sim.hedefYolSapmaM > 150) {
+          govdeHtml += '<div class="bilgi-kutu">Hedef en yakın karayoluna ' + Math.round(sim.hedefYolSapmaM) + ' m mesafede; araç yolda en yakın noktaya kadar ilerler.</div>';
+        }
+
+        govdeHtml += '<div class="hiz-bar"><span class="alan-etiket" style="margin:0">Oynatma hızı:</span><div class="hiz-cipler">'
+                   + [0.5, 1, 2].map(h => '<button class="hiz-cip' + (sim.oynatmaHizi === h ? ' aktif' : '') + '" data-hiz="' + h + '" type="button">' + h + '×</button>').join("")
+                   + '</div></div>'
+                   + '<div class="satir-2">'
+                   + '<button id="btn-duraklat" class="btn btn-ikincil" type="button">' + (sim.durum === "paused" ? "Devam Et" : "Duraklat") + '</button>'
+                   + '<button id="btn-takip" class="btn btn-ikincil' + (takipAktif ? ' aktif-secim' : '') + '" type="button">' + (takipAktif ? "Takip: Açık" : "Aracı Takip Et") + '</button>'
+                   + '</div>'
+                   + '<button id="btn-yonlendir-ac" class="btn btn-amber" type="button">' + (yonlendirmePaneliAcik ? "Yönlendirmeyi Gizle" : "Yoldayken Yeniden Yönlendir") + '</button>';
+
+        if (yonlendirmePaneliAcik) {
+          govdeHtml += '<div class="yonlendirme-kutu"><div class="bolum-baslik">Yeni Hedef (Araç Hareket Ederken)</div>'
+                     + hedefSeciciHtml(a, true) + '</div>';
+        }
+
+        govdeHtml += '<button id="btn-sim-iptal" class="btn btn-tehlike" type="button">Simülasyonu İptal Et</button>';
+      } else {
+        // Hedefe ulaştı (arrived)
+        govdeHtml += '<div class="rota-ozet">' + htmlKacis(sim.basEtiket) + ' → ' + htmlKacis(sim.hedEtiket) + '</div>'
+                   + '<div class="ilerleme-bar"><div class="ilerleme-dolgu tamam" style="width:100%"></div></div>'
+                   + '<div class="telemetri-grid">'
+                   + '<div class="tel-kart"><div class="tel-etiket">Toplam Yol</div><div class="tel-deger">' + (sim.toplamMesafeM / 1000).toFixed(1) + ' km</div></div>'
+                   + '<div class="tel-kart"><div class="tel-etiket">Varış Yol Zamanı</div><div class="tel-deger">' + kisaSaatBicimle(sim.mevcutYolZamaniMs, sim.yolBaslangicSaatMs) + '</div><div class="tel-alt">Gerçek: ' + sureBicimle(sim.toplamGercekSureS) + '</div></div>'
+                   + '</div>';
+
+        if (sim.sunucuGuncellendi) {
+          govdeHtml += '<div class="bilgi-kutu">Sunucudan bu araç için daha yeni bir gerçek konum geldi.</div>';
+        }
+
+        govdeHtml += '<button id="btn-yonlendir-ac" class="btn btn-ana" type="button">' + (yonlendirmePaneliAcik ? "Yeni Hedefi Gizle" : "Yeni Hedefe Gönder") + '</button>';
+
+        if (yonlendirmePaneliAcik) {
+          govdeHtml += '<div class="yonlendirme-kutu"><div class="bolum-baslik">Sonraki Hedef</div>'
+                     + hedefSeciciHtml(a, true) + '</div>';
+        }
+
+        govdeHtml += '<button id="btn-sim-iptal" class="btn btn-ikincil" type="button">Gerçek Konuma Dön (Sıfırla)</button>';
+      }
+
+      ov.innerHTML = '<div class="ov-ust"><div><div class="ov-plaka">' + htmlKacis(a.sonGercek.plate)
+                   + '<span id="ov-durum-rozet" class="ov-rozet" style="background:' + rozetRenk + ';color:#fff">' + htmlKacis(rozetYazi) + '</span></div>'
+                   + '<div id="ov-alt-bilgi" class="ov-altbilgi">' + htmlKacis(altYazi) + '</div></div>'
+                   + '<button id="btn-ov-kapat" class="ov-kapat" type="button" title="Kapat (ESC)">✕</button></div>'
+                   + '<div class="ov-govde">' + govdeHtml + '</div>';
+
+      overlayOlaylariniBagla(a);
+    }
+
+    function aktifTelemetriGuncelle(a) {
+      const sim = a.sim;
+      if (!sim) return;
+      const yuzde = Math.min(100, (sim.birikenSimS / Math.max(1, sim.toplamSimSureS)) * 100);
+      const kalanSimS = Math.max(0, (sim.toplamSimSureS - sim.birikenSimS) / sim.oynatmaHizi);
+      const elBar = document.getElementById("tel-bar");
+      const elMes = document.getElementById("tel-mesafe");
+      const elYuz = document.getElementById("tel-yuzde");
+      const elHiz = document.getElementById("tel-hiz");
+      const elSaat = document.getElementById("tel-saat");
+      const elKalan = document.getElementById("tel-kalan");
+      const elAlt = document.getElementById("ov-alt-bilgi");
+      if (elBar) elBar.style.width = yuzde.toFixed(1) + "%";
+      if (elMes) elMes.textContent = (sim.mevcutMesafeM / 1000).toFixed(1) + " / " + (sim.toplamMesafeM / 1000).toFixed(1) + " km";
+      if (elYuz) elYuz.textContent = "%" + Math.round(yuzde);
+      if (elHiz) elHiz.textContent = Math.round(sim.mevcutHizKmh) + " km/s";
+      if (elSaat) elSaat.textContent = saatDamgasiBicimle(sim.mevcutYolZamaniMs, sim.yolBaslangicSaatMs);
+      if (elKalan) elKalan.textContent = geriSayimBicimle(kalanSimS);
+      if (elAlt) elAlt.textContent = enYakinIlAdi(sim.mevcutLat, sim.mevcutLon) + " · " + koordYazi(sim.mevcutLat, sim.mevcutLon);
+    }
+
+    function overlayOlaylariniBagla(a) {
+      const ov = document.getElementById("sim-overlay");
+      const kapat = document.getElementById("btn-ov-kapat");
+      if (kapat) kapat.addEventListener("click", overlayKapat);
+
+      ov.querySelectorAll("[data-yakin-id]").forEach(btn => {
+        btn.addEventListener("click", () => overlayAc(btn.dataset.yakinId, false));
+      });
+
+      ov.querySelectorAll("[data-sekme]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          aktifSekme = btn.dataset.sekme;
+          if (aktifSekme !== "harita") hedefSecimModunuKapat();
+          overlayHata = "";
+          overlayYenile();
+        });
+      });
+
+      const btnHaritaIsaret = document.getElementById("btn-harita-isaretle");
+      if (btnHaritaIsaret) {
+        btnHaritaIsaret.addEventListener("click", () => {
+          if (hedefSecimModu) {
+            hedefSecimModunuKapat();
+          } else {
+            hedefSecimModu = true;
+            document.body.classList.add("hedef-secim-modu");
+            document.getElementById("secim-seridi-metin").textContent =
+              "Haritada hedef noktaya tıklayın — " + a.sonGercek.plate + " (İptal: ESC)";
+            document.getElementById("secim-seridi").classList.add("acik");
+          }
+          overlayYenile();
+        });
+      }
+
+      const ovYerAra = document.getElementById("ov-yer-ara");
+      const btnOvYerAra = document.getElementById("btn-ov-yer-ara");
+      async function ovYerSorgula() {
+        if (!ovYerAra) return;
+        haritaAramaMetni = ovYerAra.value.trim();
+        if (!haritaAramaMetni) return;
+        const aramaNo = ++sonYerAramaNo;
+        const basAracId = a.id;
+        btnOvYerAra.disabled = true;
+        btnOvYerAra.textContent = "...";
+        try {
+          const yanit = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=tr&accept-language=tr&q="
+                                    + encodeURIComponent(haritaAramaMetni));
+          const sonuc = await yanit.json();
+          if (aramaNo !== sonYerAramaNo || seciliAracId !== basAracId) return;
+          if (!sonuc.length) {
+            overlayHata = "Aranan yer bulunamadı.";
+          } else {
+            const lat = parseFloat(sonuc[0].lat), lon = parseFloat(sonuc[0].lon);
+            const ad = (sonuc[0].name || sonuc[0].display_name || "").split(",")[0].trim() || enYakinIlAdi(lat, lon);
+            hedefOnizle(lat, lon, ad, true);
+          }
+        } catch {
+          if (aramaNo !== sonYerAramaNo || seciliAracId !== basAracId) return;
+          overlayHata = "Yer arama servisine ulaşılamadı. Haritaya tıklayarak hedef seçebilirsiniz.";
+        }
+        overlayYenile();
+      }
+      if (btnOvYerAra) btnOvYerAra.addEventListener("click", ovYerSorgula);
+      if (ovYerAra) {
+        ovYerAra.addEventListener("input", () => { haritaAramaMetni = ovYerAra.value; });
+        ovYerAra.addEventListener("keydown", e => { if (e.key === "Enter") ovYerSorgula(); });
+      }
+
+      const ilAra = document.getElementById("ov-il-ara");
+      const ilSec = document.getElementById("ov-il-sec");
+      if (ilAra) {
+        ilAra.addEventListener("input", () => {
+          ilFiltreMetni = ilAra.value;
+          const poz = ilAra.selectionStart;
+          overlayYenile();
+          const yeni = document.getElementById("ov-il-ara");
+          if (yeni) { yeni.focus(); yeni.setSelectionRange(poz, poz); }
+        });
+      }
+      if (ilSec) {
+        ilSec.addEventListener("change", () => {
+          const kod = parseInt(ilSec.value, 10);
+          const s = sehirListesi.find(x => x.kod === kod);
+          if (s) {
+            hedefOnizle(s.lat, s.lon, s.ad, true);
+            overlayYenile();
+          }
+        });
+      }
+
+      const inpLat = document.getElementById("ov-lat");
+      const inpLon = document.getElementById("ov-lon");
+      const btnKoord = document.getElementById("btn-koord-onizle");
+      const btnBaslatRef = document.getElementById("btn-sim-baslat");
+      function koordCanliKontrol() {
+        if (!inpLat || !inpLon) return;
+        koordinatGirdiLat = inpLat.value;
+        koordinatGirdiLon = inpLon.value;
+        const lat = sayiOkuTr(inpLat.value);
+        const lon = sayiOkuTr(inpLon.value);
+        const gecerli = !isNaN(lat) && !isNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+        if (btnBaslatRef && aktifSekme === "koordinat") btnBaslatRef.disabled = !gecerli;
+      }
+      function koordUygula(odaklan) {
+        if (!inpLat || !inpLon) return false;
+        koordinatGirdiLat = inpLat.value;
+        koordinatGirdiLon = inpLon.value;
+        const lat = sayiOkuTr(inpLat.value);
+        const lon = sayiOkuTr(inpLon.value);
+        if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+          overlayHata = "Geçerli enlem (-90..90) ve boylam (-180..180) girin. Örnek: 39.9300 ve 32.8600";
+          overlayYenile();
+          return false;
+        }
+        hedefOnizle(lat, lon, enYakinIlAdi(lat, lon), odaklan);
+        overlayYenile();
+        return true;
+      }
+      if (inpLat) {
+        inpLat.addEventListener("input", () => {
+          // Çift koordinat yapıştırıldıysa ("39.93, 32.86" / "39,93; 32,86" / "39.93 32.86") ayır;
+          // tek Türkçe ondalık virgülü ("39,93") bozulmasın
+          const ham = inpLat.value.trim();
+          const cift = ham.match(/^(-?\d+(?:[.,]\d+)?)(?:\s*;\s*|\s*,\s+|\s+)(-?\d+(?:[.,]\d+)?)$/)
+                    || ham.match(/^(-?\d+\.\d+),(-?\d+\.\d+)$/);
+          if (cift && inpLon) {
+            inpLat.value = cift[1];
+            inpLon.value = cift[2];
+          }
+          koordCanliKontrol();
+        });
+        inpLat.addEventListener("keydown", e => { if (e.key === "Enter") koordUygula(true); });
+      }
+      if (inpLon) {
+        inpLon.addEventListener("input", koordCanliKontrol);
+        inpLon.addEventListener("keydown", e => { if (e.key === "Enter") koordUygula(true); });
+      }
+      if (aktifSekme === "koordinat") koordCanliKontrol();
+      if (btnKoord) btnKoord.addEventListener("click", () => koordUygula(true));
+
+      const btnBaslat = document.getElementById("btn-sim-baslat");
+      if (btnBaslat) {
+        btnBaslat.addEventListener("click", () => {
+          if (aktifSekme === "koordinat" && inpLat && inpLon) {
+            if (!koordUygula(false)) return;
+          }
+          rotaIstegiGonder(a.id, !!a.sim);
+        });
+      }
+
+      const btnRotaIptal = document.getElementById("btn-rota-iptal");
+      if (btnRotaIptal) btnRotaIptal.addEventListener("click", () => bekleyenRotayiIptalEt(a.id));
+
+      const btnDuraklat = document.getElementById("btn-duraklat");
+      if (btnDuraklat) btnDuraklat.addEventListener("click", () => duraklatDevamEt(a.id));
+
+      const btnTakip = document.getElementById("btn-takip");
+      if (btnTakip) {
+        btnTakip.addEventListener("click", () => {
+          takipEdilenAracId = (takipEdilenAracId === a.id) ? null : a.id;
+          if (takipEdilenAracId === a.id && a.sim) {
+            harita.panTo([a.sim.mevcutLat, a.sim.mevcutLon], { animate: true });
+          }
+          overlayYenile();
+        });
+      }
+
+      ov.querySelectorAll("[data-hiz]").forEach(btn => {
+        btn.addEventListener("click", () => oynatmaHiziniAyarla(a.id, parseFloat(btn.dataset.hiz)));
+      });
+
+      const btnYonlendir = document.getElementById("btn-yonlendir-ac");
+      if (btnYonlendir) {
+        btnYonlendir.addEventListener("click", () => {
+          yonlendirmePaneliAcik = !yonlendirmePaneliAcik;
+          if (!yonlendirmePaneliAcik) {
+            hedefSecimModunuKapat();
+            onizlemeTemizle();
+            seciliHedef = null;
+          }
+          overlayHata = "";
+          overlayYenile();
+        });
+      }
+
+      const btnSimIptal = document.getElementById("btn-sim-iptal");
+      if (btnSimIptal) btnSimIptal.addEventListener("click", () => simulasyonuIptalEt(a.id, false));
+    }
+
+    // ==================== Canlı Mod Genel Harita Olayları ====================
+    if (canli) {
+      document.getElementById("arac-hud").classList.add("acik");
+
+      document.getElementById("btn-arac-listesi").addEventListener("click", () => {
+        aracListesiAcik = !aracListesiAcik;
+        document.getElementById("arac-listesi").classList.toggle("acik", aracListesiAcik);
+        if (aracListesiAcik) aracListesiniCiz();
+      });
+
+      document.getElementById("btn-hepsini-sigdir").addEventListener("click", () => {
+        takipEdilenAracId = null;
+        const tum = [];
+        for (const a of Object.values(canliAraclar)) {
+          const k = aracMevcutKonumu(a);
+          tum.push([k.lat, k.lon]);
+          if (a.sim) tum.push([a.sim.hedefLat, a.sim.hedefLon]);
+        }
+        if (tum.length === 1) harita.setView(tum[0], 13);
+        else if (tum.length > 1) harita.fitBounds(L.latLngBounds(tum), { padding: [80, 80], maxZoom: 14 });
+      });
+
+      document.getElementById("btn-secim-vazgec").addEventListener("click", () => {
+        hedefSecimModunuKapat();
+        if (seciliAracId) overlayYenile();
+      });
+
+      // Kullanıcı haritayı elle sürüklerse otomatik kamera takibi bırakılır
+      harita.on("dragstart", () => {
+        if (takipEdilenAracId) {
+          takipEdilenAracId = null;
+          if (seciliAracId) overlayYenile();
+        }
+      });
+
+      // Haritaya tıklama: hedef seçim modundaysa hedefi koy; değilse açık araç listesini kapat
+      harita.on("click", e => {
+        if (aracListesiAcik) {
+          aracListesiAcik = false;
+          document.getElementById("arac-listesi").classList.remove("acik");
+        }
+        if (hedefSecimModu && seciliAracId) {
+          hedefOnizle(e.latlng.lat, e.latlng.lng, enYakinIlAdi(e.latlng.lat, e.latlng.lng), false);
+          hedefSecimModunuKapat();
+          overlayYenile();
+        }
+      });
+
+      document.addEventListener("keydown", e => {
+        if (e.key !== "Escape") return;
+        if (hedefSecimModu) {
+          hedefSecimModunuKapat();
+          if (seciliAracId) overlayYenile();
+        } else if (aracListesiAcik) {
+          aracListesiAcik = false;
+          document.getElementById("arac-listesi").classList.remove("acik");
+        } else if (seciliAracId) {
+          overlayKapat();
+        }
+      });
+    }
+
+    // ==================== Konum Seçim Modu Yer Arama (Nominatim, yalnızca Türkiye) ====================
     async function ara() {
       const sorgu = document.getElementById("sorgu").value.trim();
       if (!sorgu) return;

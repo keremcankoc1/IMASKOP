@@ -31,7 +31,14 @@ func location(lat, lon *float64) bool {
 	return (lat == nil && lon == nil) || (lat != nil && lon != nil && !math.IsNaN(*lat) && !math.IsNaN(*lon) && *lat >= -90 && *lat <= 90 && *lon >= -180 && *lon <= 180)
 }
 func vehicleType(t model.VehicleType) bool {
-	return t == model.TypeTruck || t == model.TypeExcavator || t == model.TypeBackhoe
+	switch t {
+	case model.TypeTruck, model.TypeExcavator, model.TypeBackhoe,
+		model.TypeCrane, model.TypeDozer, model.TypeLoader,
+		model.TypeTanker, model.TypeGenerator:
+		return true
+	default:
+		return false
+	}
 }
 func (s *Service) companyAccess(ctx context.Context, q repository.Queryer, u model.User, id string) error {
 	if u.Role == model.RoleAdmin {
@@ -241,6 +248,17 @@ func (s *Service) UpdateVehicleStatus(ctx context.Context, u model.User, id stri
 
 		if !current.CanTransitionTo(next) {
 			return Conflict("invalid_vehicle_transition")
+		}
+
+		// Active reservations must not be disrupted by taking the vehicle into maintenance.
+		if next == model.StatusMaintenance {
+			var active bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM reservations WHERE vehicle_id=$1 AND status IN ('PENDING','CONFIRMED'))", id).Scan(&active); err != nil {
+				return err
+			}
+			if active {
+				return Conflict("vehicle_has_active_reservations")
+			}
 		}
 
 		var err error

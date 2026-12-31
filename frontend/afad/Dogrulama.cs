@@ -124,7 +124,7 @@ namespace afad
         }
 
         // ------------------------------------------------------------ arayüz desteği
-        private static readonly Color HataliZemin = Color.FromArgb(78, 38, 44);
+        private static readonly Color HataliZemin = Color.FromArgb(254, 226, 226);
         private static ToolTip? ipucu;
 
         // Kutudan çıkılınca kuralı uygular: geçersizse zemin kırmızımsı olur ve üstüne gelince mesaj görünür.

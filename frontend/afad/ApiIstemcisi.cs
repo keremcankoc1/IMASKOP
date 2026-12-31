@@ -151,6 +151,9 @@ namespace afad
         public static Task<Arac> AracEkle(AracGirdisi girdi) =>
             Gonder<Arac>(HttpMethod.Post, "api/vehicles", girdi);
 
+        public static Task<Arac> AracGetir(Guid id) =>
+            Gonder<Arac>(HttpMethod.Get, $"api/vehicles/{id}");
+
         // PATCH /api/vehicles/{id}/status: sunucu durum geçiş kurallarını uygular ve değişikliği nedeniyle kaydeder.
         // Bu adres henüz yayında olmayan eski sunucuda yoktur (gövdesiz 404/405); o zaman eski PUT yöntemine dönülür.
         public static async Task<Arac> AracDurumunuDegistir(Arac arac, string yeniDurum, string? neden = null)
@@ -235,12 +238,9 @@ namespace afad
         // Sunucu her 2 saniyede bir "data: [...]" satırı gönderir. Her paket geldiğinde geri çağırım çalışır.
         // Bağlantı kesilene ya da iptal edilene kadar döner; adres sunucuda yoksa ApiHatasi fırlatır
         // (eski sunucu "stream" sözcüğünü araç kimliği sanıp 400 invalid_id döndürür, bkz. CanliTakipYokMu).
-        // simulasyon = true: ?mode=sim ile veritabanı yerine sunucunun 3 hareketli sanal aracı (tanıtım/deneme için)
-        public static async Task CanliKonumlariDinle(Func<List<CanliKonum>, Task> geldi, CancellationToken iptal,
-                                                     bool simulasyon = false)
+        public static async Task CanliKonumlariDinle(Func<List<CanliKonum>, Task> geldi, CancellationToken iptal)
         {
-            using var istek = new HttpRequestMessage(HttpMethod.Get,
-                simulasyon ? "api/vehicles/stream?mode=sim" : "api/vehicles/stream");
+            using var istek = new HttpRequestMessage(HttpMethod.Get, "api/vehicles/stream");
             istek.Headers.Accept.ParseAdd("text/event-stream");
             if (Token != null)
                 istek.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);

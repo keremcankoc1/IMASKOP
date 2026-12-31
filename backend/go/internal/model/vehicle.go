@@ -12,6 +12,11 @@ const (
 	TypeTruck     VehicleType = "TRUCK"
 	TypeExcavator VehicleType = "EXCAVATOR"
 	TypeBackhoe   VehicleType = "BACKHOE"
+	TypeCrane     VehicleType = "CRANE"
+	TypeDozer     VehicleType = "DOZER"
+	TypeLoader    VehicleType = "LOADER"
+	TypeTanker    VehicleType = "TANKER"
+	TypeGenerator VehicleType = "GENERATOR"
 )
 
 type VehicleStatus string

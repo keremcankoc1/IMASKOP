@@ -9,7 +9,6 @@ using System.Windows.Forms;
 namespace afad
 {
     // AFAD sevk paneli: araç talebi oluşturur, müsait araçları listeler ve seçilen aracı rezerve eder.
-    // Akış (docs/API.md): POST /api/requests -> POST /api/requests/{id}/match -> POST /api/reservations
     public partial class AfadUygulamaPenceresi : UygulamaFormu
     {
         private readonly string aktifKullaniciAdi;
@@ -21,10 +20,16 @@ namespace afad
         private DateTimePicker dtpBitis = null!;
         private Label lblSeciliArac = null!;
         private Label lblSeciliAracDetay = null!;
+        private DurumRozeti rozetSeciliDurum = null!;
         private Label lblAracSayaci = null!;
         private TextBox txtArama = null!;
         private CheckBox chkSadeceMusait = null!;
         private Button btnHaritadaGor = null!;
+
+        private OzetKarti kartToplam = null!;
+        private OzetKarti kartMusait = null!;
+        private OzetKarti kartEnYakin = null!;
+        private OzetKarti kartHedef = null!;
 
         private List<Arac> araclar = new();
         private Dictionary<Guid, string> firmaAdlari = new();
@@ -69,177 +74,220 @@ namespace afad
             // =========================================================
             Panel pnlUstBar = Tema.UstBarOlustur($"AFAD | {aktifKullaniciAdi}");
 
-            btnAfadCikis = Tema.Buton("Çıkış Yap", Tema.Tehlike, 115, 36);
+            btnAfadCikis = Tema.YumusakButon("Çıkış Yap", Tema.TehlikeYumusak, Tema.Tehlike, Tema.TehlikeKenarlik, 108, 36);
             btnAfadCikis.Click += btnAfadCikis_Click;
 
-            btnAfadRezervasyonAc = Tema.Buton("Rezervasyonlar", Tema.IkincilButon, 145, 36);
+            btnAfadRezervasyonAc = Tema.Buton("Rezervasyonlar", Tema.IkincilButon, 142, 36);
             btnAfadRezervasyonAc.Click += btnAfadRezervasyonAc_Click;
 
-            Button btnCanliTakip = Tema.Buton("Canlı Takip", Tema.IkincilButon, 130, 36);
+            Button btnCanliTakip = Tema.YumusakButon("Canlı Takip", Tema.AnaVurguYumusak, Tema.AnaVurgu, Tema.AnaVurguKenarlik, 128, 36);
             btnCanliTakip.Click += (s, e) => HaritaPenceresi.CanliTakipAc(this);
-            Button btnCanliSimulasyon = Tema.Buton("Canlı Simülasyon", Tema.IkincilButon, 150, 36);
-            btnCanliSimulasyon.Click += (s, e) => HaritaPenceresi.CanliTakipAc(this, simulasyon: true);
 
-            Tema.UstBarButonlariEkle(pnlUstBar, btnAfadCikis, btnAfadRezervasyonAc, btnCanliTakip, btnCanliSimulasyon);
+            Tema.UstBarButonlariEkle(pnlUstBar, btnAfadCikis, btnAfadRezervasyonAc, btnCanliTakip);
 
             // =========================================================
-            // 2. SOL PANEL (TALEP BİLGİLERİ VE REZERVASYON)
+            // 2. SOL YÜZEN KART (DİNAMİK DİKEY YERLEŞİM)
             // =========================================================
-            Panel pnlSol = Tema.SolPanelOlustur("Araç Talebi ve Rezervasyon");
+            Panel pnlSolDis = Tema.SolKartOlustur("Araç Talebi ve Sevk", "Sevk konumu ve zaman aralığını belirleyin", out Panel pnlSol, 376);
+            const int x = 16;
+            const int w = 314;
+            const int yarim = 152;
+            const int sagX = x + yarim + 10;
+            int y = 10;
 
-            pnlSol.Controls.Add(Tema.AlanBasligi("Araç Türü", 20, 58));
-            cmbAracTuru = Tema.SecimKutusu(20, 80, 278);
+            var lblBolum = Tema.BolumBasligi("Sevk Parametreleri", x, y);
+            pnlSol.Controls.Add(lblBolum);
+            y = lblBolum.Bottom + 8;
+
+            var l1 = Tema.AlanBasligi("Araç Türü", x, y);
+            pnlSol.Controls.Add(l1);
+            cmbAracTuru = Tema.SecimKutusu(x, l1.Bottom + 3, w);
+            cmbAracTuru.Items.Add("Tümü");
             foreach (var tur in Etiketler.AracTurleri) cmbAracTuru.Items.Add(tur.Ad);
             cmbAracTuru.SelectedIndex = 0;
             cmbAracTuru.SelectedIndexChanged += async (s, e) => await VerileriYenile();
             pnlSol.Controls.Add(cmbAracTuru);
+            y = cmbAracTuru.Bottom + 8;
 
-            pnlSol.Controls.Add(Tema.AlanBasligi("Sevk Edilecek Konum (enlem / boylam)", 20, 122));
-            cmbSehir = Tema.SecimKutusu(20, 144, 190);
+            var l2 = Tema.AlanBasligi("Sevk Edilecek Konum (enlem / boylam)", x, y);
+            pnlSol.Controls.Add(l2);
+            int sehirY = l2.Bottom + 3;
+            Button btnHarita = Tema.Buton("Harita", Tema.IkincilButon, 80, 28);
+            cmbSehir = Tema.SecimKutusu(x, sehirY + Math.Max(0, (btnHarita.Height - 25) / 2), w - btnHarita.Width - 8);
+            btnHarita.Location = new Point(x + cmbSehir.Width + 8, sehirY);
             pnlSol.Controls.Add(cmbSehir);
-            Button btnHarita = Tema.Buton("Harita", Tema.IkincilButon, 80, 30);
-            btnHarita.Location = new Point(218, 143);
             pnlSol.Controls.Add(btnHarita);
-            nudEnlem = Tema.SayiKutusu(20, 182, 133, -90, 90, 4);
-            nudBoylam = Tema.SayiKutusu(165, 182, 133, -180, 180, 4);
+            y = Math.Max(cmbSehir.Bottom, btnHarita.Bottom) + 7;
+
+            nudEnlem = Tema.YuvarlakSayiKutusuEkle(pnlSol, x, y, yarim, -90, 90, 4, 34);
+            nudBoylam = Tema.YuvarlakSayiKutusuEkle(pnlSol, sagX, y, yarim, -180, 180, 4, 34);
             nudEnlem.ValueChanged += (s, e) => UzakliklariGuncelle();
             nudBoylam.ValueChanged += (s, e) => UzakliklariGuncelle();
-            pnlSol.Controls.Add(nudEnlem);
-            pnlSol.Controls.Add(nudBoylam);
             Sehirler.SecimKutusunuBagla(cmbSehir, nudEnlem, nudBoylam, btnHarita);
+            y = nudEnlem.Parent!.Bottom + 8;
 
             DateTime varsayilanBaslangic = DateTime.Now.Date.AddHours(DateTime.Now.Hour + 1);
 
-            pnlSol.Controls.Add(Tema.AlanBasligi("Görev Başlangıcı", 20, 222));
-            dtpBaslangic = Tema.TarihSecici(20, 244, 278);
+            var l3 = Tema.AlanBasligi("Görev Başlangıcı", x, y);
+            pnlSol.Controls.Add(l3);
+            dtpBaslangic = Tema.TarihSecici(x, l3.Bottom + 3, w);
             dtpBaslangic.Value = varsayilanBaslangic;
             pnlSol.Controls.Add(dtpBaslangic);
+            y = dtpBaslangic.Bottom + 8;
 
-            pnlSol.Controls.Add(Tema.AlanBasligi("Görev Bitişi", 20, 284));
-            dtpBitis = Tema.TarihSecici(20, 306, 278);
+            var l4 = Tema.AlanBasligi("Görev Bitişi", x, y);
+            pnlSol.Controls.Add(l4);
+            dtpBitis = Tema.TarihSecici(x, l4.Bottom + 3, w);
             dtpBitis.Value = varsayilanBaslangic.AddHours(8);
             pnlSol.Controls.Add(dtpBitis);
+            y = dtpBitis.Bottom + 10;
 
-            Button btnListele = Tema.Buton("Bu Tarihlerde Müsait Araçları Listele", Tema.IkincilButon, 278, 38);
-            btnListele.Location = new Point(20, 350);
+            Button btnListele = Tema.Buton("Bu Tarihlerde Müsait Araçları Listele", Tema.IkincilButon, w, 34);
+            btnListele.Location = new Point(x, y);
             btnListele.Click += async (s, e) =>
             {
                 chkSadeceMusait.Checked = true;
                 await VerileriYenile();
             };
             pnlSol.Controls.Add(btnListele);
+            y = btnListele.Bottom + 12;
 
-            Panel pnlSeciliArac = new Panel
-            {
-                Location = new Point(20, 402),
-                Size = new Size(278, 64),
-                BackColor = Tema.ArkaPlan
-            };
-            pnlSeciliArac.Controls.Add(Tema.DetayBasligi("Seçili Araç:", 6));
-            lblSeciliArac = Tema.DetayDegeri("Listeden araç seçiniz", 22);
+            // Seçili araç önizleme kartı (dinamik dikey yerleşim)
+            YuvarlakPanel pnlSeciliArac = Tema.Kart(x, y, w, 108, Tema.YuzeyIkincil);
+            pnlSeciliArac.KoseYaricapi = 10;
+            Label lblSeciliBaslik = Tema.DetayBasligi("SEÇİLİ ARAÇ", 11);
+            pnlSeciliArac.Controls.Add(lblSeciliBaslik);
+            btnHaritadaGor = Tema.Buton("Haritada Gör", Tema.Panel, 96, 26);
+            btnHaritadaGor.Font = new Font("Segoe UI Semibold", 8F, FontStyle.Bold);
+            btnHaritadaGor.Location = new Point(w - btnHaritadaGor.Width - 10, 7);
+            btnHaritadaGor.Click += (s, e) => SeciliAraciHaritadaGoster();
+            pnlSeciliArac.Controls.Add(btnHaritadaGor);
+
+            int sy = Math.Max(lblSeciliBaslik.Bottom + 8, btnHaritadaGor.Bottom + 4);
+            lblSeciliArac = Tema.DetayDegeri("Listeden araç seçiniz", sy, w - 28);
             lblSeciliAracDetay = new Label
             {
                 Text = "",
                 ForeColor = Tema.MetinSoluk,
-                Font = new Font("Segoe UI", 8.5F),
-                Location = new Point(12, 42),
-                Size = new Size(254, 18),
-                AutoEllipsis = true
+                Font = new Font("Segoe UI", 8.3F),
+                Location = new Point(14, lblSeciliArac.Bottom + 2),
+                Size = new Size(w - 28, 19),
+                AutoEllipsis = true,
+                BackColor = Color.Transparent
             };
-            btnHaritadaGor = Tema.Buton("Haritada Gör", Tema.IkincilButon, 96, 22);
-            btnHaritadaGor.Font = new Font("Segoe UI", 8F, FontStyle.Bold);
-            btnHaritadaGor.Location = new Point(176, 3);
-            btnHaritadaGor.Click += (s, e) => SeciliAraciHaritadaGoster();
-            pnlSeciliArac.Controls.Add(btnHaritadaGor);
-            pnlSeciliArac.Controls.Add(lblSeciliArac);
-            pnlSeciliArac.Controls.Add(lblSeciliAracDetay);
+            rozetSeciliDurum = new DurumRozeti { Location = new Point(14, lblSeciliAracDetay.Bottom + 6), Height = 24, Visible = false };
+            pnlSeciliArac.Controls.AddRange(new Control[] { lblSeciliArac, lblSeciliAracDetay, rozetSeciliDurum });
+            pnlSeciliArac.Height = rozetSeciliDurum.Bottom + 10;
             pnlSol.Controls.Add(pnlSeciliArac);
+            y = pnlSeciliArac.Bottom + 12;
 
-            btnSevkEmri = Tema.Buton("Talebi Oluştur ve Aracı Rezerve Et", Tema.AnaVurgu, 278, 42);
-            btnSevkEmri.Location = new Point(20, 478);
+            btnSevkEmri = Tema.Buton("Talebi Oluştur ve Aracı Rezerve Et", Tema.AnaVurgu, w, 40);
+            btnSevkEmri.Location = new Point(x, y);
             btnSevkEmri.Click += button1_Click;
             pnlSol.Controls.Add(btnSevkEmri);
+            pnlSol.AutoScrollMargin = new Size(0, 12);
 
             // =========================================================
-            // 3. SAĞ PANEL (ARAÇ LİSTESİ)
+            // 3. SAĞ ALAN (4'LÜ KPI ŞERİDİ + YÜZEN TABLO KARTI)
             // =========================================================
             Panel pnlSag = new Panel
             {
                 Dock = DockStyle.Fill,
-                Padding = new Padding(24, 18, 24, 8),
+                Padding = new Padding(10, 16, 18, 10),
                 BackColor = Tema.ArkaPlan
             };
 
-            Panel pnlTabloUst = Tema.TabloUstBar("Firma ve Araç Envanteri", out lblAracSayaci);
+            kartToplam = new OzetKarti("Listelenen Araç", "0", "Aktif filtre sonucu", Tema.AnaVurgu);
+            kartMusait = new OzetKarti("Müsait Araç", "0", "Sevke hazır", Tema.Basari);
+            kartEnYakin = new OzetKarti("En Yakın Araç", "-", "Sevk hedefine göre", Tema.Amber);
+            kartHedef = new OzetKarti("Sevk Hedefi", "Ankara", "Kuş uçuşu sıralama", Color.FromArgb(99, 102, 241));
+            TableLayoutPanel pnlOzet = Tema.OzetSeridiOlustur(kartToplam, kartMusait, kartEnYakin, kartHedef);
 
-            txtArama = new TextBox
-            {
-                Width = 160,
-                Font = new Font("Segoe UI", 9.5F),
-                BackColor = Tema.Panel,
-                ForeColor = Tema.MetinAna,
-                BorderStyle = BorderStyle.FixedSingle,
-                PlaceholderText = "Plaka / Firma ara...",
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Location = new Point(pnlTabloUst.Width - 160, 8)
-            };
+            YuvarlakPanel pnlTabloKart = Tema.TabloKartiOlustur("Firma ve Araç Envanteri", out lblAracSayaci, out FlowLayoutPanel sagAraclar);
+
+            Button btnYenile = Tema.Buton("Yenile", Tema.Panel, 76, 34);
+            btnYenile.Margin = new Padding(8, 0, 0, 0);
+            btnYenile.Click += async (s, e) => await VerileriYenile();
+
+            GirdiKapsayici aramaKutu = Tema.YuvarlakMetinKutusuOlustur(0, 0, 190, out txtArama, "Plaka / Firma ara...", 34);
+            aramaKutu.Margin = new Padding(10, 0, 0, 0);
             txtArama.TextChanged += (s, e) => AramayiUygula();
 
             chkSadeceMusait = new CheckBox
             {
-                Text = "Yalnızca müsait olanlar",
+                Text = "Yalnızca müsait",
                 Checked = true,
                 AutoSize = true,
                 ForeColor = Tema.MetinSoluk,
-                Font = new Font("Segoe UI", 9F),
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Location = new Point(pnlTabloUst.Width - 335, 11)
+                BackColor = Tema.YuzeyIkincil,
+                Font = new Font("Segoe UI Semibold", 8.8F, FontStyle.Bold),
+                Margin = new Padding(0, 8, 4, 0)
             };
             chkSadeceMusait.CheckedChanged += async (s, e) => await VerileriYenile();
 
-            pnlTabloUst.Controls.Add(txtArama);
-            pnlTabloUst.Controls.Add(chkSadeceMusait);
+            // FlowDirection = RightToLeft: en sağdan sola
+            sagAraclar.Controls.Add(btnYenile);
+            sagAraclar.Controls.Add(aramaKutu);
+            sagAraclar.Controls.Add(chkSadeceMusait);
 
             dgwFirmaStoklari = Tema.Tablo();
             dgwFirmaStoklari.DataSource = aracTablosu;
             dgwFirmaStoklari.SelectionChanged += DgwFirmaStoklari_SelectionChanged;
-            // Satıra çift tıklayınca araç ve sevk konumu haritada açılır; Konum hücresinin üstünde koordinat görünür
             dgwFirmaStoklari.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) SeciliAraciHaritadaGoster(); };
             dgwFirmaStoklari.CellToolTipTextNeeded += (s, e) =>
                 e.ToolTipText = FirmaUygulamaPenceresi.KonumIpucu(dgwFirmaStoklari, araclar, e.RowIndex, e.ColumnIndex) ?? e.ToolTipText;
 
+            pnlTabloKart.Controls.Add(dgwFirmaStoklari);
+            dgwFirmaStoklari.BringToFront();
+
             DurumEtiketi = Tema.DurumCubugu();
 
-            pnlSag.Controls.Add(dgwFirmaStoklari);
-            pnlSag.Controls.Add(pnlTabloUst);
+            pnlSag.Controls.Add(pnlTabloKart);
+            pnlSag.Controls.Add(pnlOzet);
             pnlSag.Controls.Add(DurumEtiketi);
 
             Controls.Add(pnlSag);
-            Controls.Add(pnlSol);
+            Controls.Add(pnlSolDis);
             Controls.Add(pnlUstBar);
 
             DgwFirmaStoklari_SelectionChanged(null, EventArgs.Empty);
         }
 
-        private string SeciliTurKodu() => Etiketler.AracTurleri[Math.Max(cmbAracTuru.SelectedIndex, 0)].Kod;
+        private string? SeciliTurKodu() =>
+            cmbAracTuru.SelectedIndex > 0 && cmbAracTuru.SelectedIndex <= Etiketler.AracTurleri.Length
+                ? Etiketler.AracTurleri[cmbAracTuru.SelectedIndex - 1].Kod
+                : null;
 
         private DateTimeOffset Baslangic => new DateTimeOffset(dtpBaslangic.Value);
         private DateTimeOffset Bitis => new DateTimeOffset(dtpBitis.Value);
 
-        // GET /api/vehicles (müsaitlik için tür + tarih aralığı filtresiyle)
         private async Task AraclariYukle()
         {
             bool sadeceMusait = chkSadeceMusait.Checked;
             if (sadeceMusait && Bitis <= Baslangic)
                 throw new InvalidOperationException("Görev bitişi, başlangıçtan sonra olmalıdır.");
 
-            var aracGorevi = sadeceMusait
-                ? ApiIstemcisi.AraclariGetir(SeciliTurKodu(), Baslangic, Bitis)
-                : ApiIstemcisi.AraclariGetir();
+            string? turKodu = SeciliTurKodu();
+            Task<List<Arac>> AraclariCek() => sadeceMusait
+                ? ApiIstemcisi.AraclariGetir(turKodu, Baslangic, Bitis)
+                : ApiIstemcisi.AraclariGetir(turKodu);
+
             var firmaGorevi = ApiIstemcisi.FirmalariGetir();
-            await Task.WhenAll(aracGorevi, firmaGorevi);
-            araclar = aracGorevi.Result;
-            firmaAdlari = firmaGorevi.Result.ToDictionary(f => f.Id, f => f.Name);
+            List<Arac> gelenAraclar;
+            try
+            {
+                gelenAraclar = await AraclariCek();
+            }
+            catch (ApiHatasi h) when (turKodu != null && h.HttpDurumu == 400 && h.Kod == "invalid_filter")
+            {
+                // Eski sunucu yeni araç türü filtresini henüz tanımıyorsa tüm araçları çekip yerel filtrele
+                var tum = sadeceMusait
+                    ? await ApiIstemcisi.AraclariGetir(null, Baslangic, Bitis)
+                    : await ApiIstemcisi.AraclariGetir();
+                gelenAraclar = tum.Where(a => string.Equals(a.Type, turKodu, StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+            araclar = gelenAraclar;
+            firmaAdlari = (await firmaGorevi).ToDictionary(f => f.Id, f => f.Name);
 
             Guid? seciliId = TabloSecimi.SeciliId(dgwFirmaStoklari);
 
@@ -262,15 +310,18 @@ namespace afad
             UzakliklariGuncelle();
             AramayiUygula();
 
-            lblAracSayaci.Text = sadeceMusait
-                ? $"({araclar.Count} müsait {Etiketler.AracTuru(SeciliTurKodu()).ToLower()})"
-                : $"({araclar.Count} araç)";
+            int musaitSayisi = araclar.Count(a => a.Status == "AVAILABLE");
+            kartToplam.Guncelle(araclar.Count.ToString(), turKodu != null ? Etiketler.AracTuru(turKodu) : "Tüm türler");
+            kartMusait.Guncelle(musaitSayisi.ToString(), "Sevke uygun");
+
+            lblAracSayaci.Text = turKodu != null
+                ? (sadeceMusait ? $"({araclar.Count} müsait {Etiketler.AracTuru(turKodu).ToLower()})" : $"({araclar.Count} {Etiketler.AracTuru(turKodu).ToLower()})")
+                : (sadeceMusait ? $"({araclar.Count} müsait araç)" : $"({araclar.Count} araç)");
 
             TabloSecimi.Sec(dgwFirmaStoklari, seciliId);
             DgwFirmaStoklari_SelectionChanged(null, EventArgs.Empty);
         }
 
-        // Sevk konumuna olan kuş uçuşu uzaklığı hesaplar, en yakın araç en üstte görünür
         private void UzakliklariGuncelle()
         {
             if (nudEnlem == null || nudBoylam == null) return;
@@ -279,13 +330,33 @@ namespace afad
             double boylam = (double)nudBoylam.Value;
             Guid? seciliId = TabloSecimi.SeciliId(dgwFirmaStoklari);
 
+            int? enYakinKm = null;
+            string enYakinPlaka = "";
+
             foreach (DataRow satir in aracTablosu.Rows)
             {
                 Arac? a = araclar.FirstOrDefault(x => x.Id == (Guid)satir["Id"]);
-                satir["Uzaklık (km)"] = a?.Lat != null && a.Lon != null
-                    ? (int)Math.Round(Sehirler.MesafeKm(enlem, boylam, a.Lat.Value, a.Lon.Value))
-                    : DBNull.Value;
+                if (a?.Lat != null && a.Lon != null)
+                {
+                    int km = (int)Math.Round(Sehirler.MesafeKm(enlem, boylam, a.Lat.Value, a.Lon.Value));
+                    satir["Uzaklık (km)"] = km;
+                    if (enYakinKm == null || km < enYakinKm.Value)
+                    {
+                        enYakinKm = km;
+                        enYakinPlaka = a.Plate;
+                    }
+                }
+                else
+                {
+                    satir["Uzaklık (km)"] = DBNull.Value;
+                }
             }
+
+            if (kartHedef != null)
+                kartHedef.Guncelle(Sehirler.Adi(enlem, boylam), HaritaPenceresi.KoordinatMetni(enlem, boylam));
+            if (kartEnYakin != null)
+                kartEnYakin.Guncelle(enYakinKm.HasValue ? $"{enYakinKm.Value} km" : "-",
+                                     enYakinKm.HasValue ? enYakinPlaka : "Konumlu araç yok");
 
             aracTablosu.DefaultView.Sort = "[Uzaklık (km)] ASC";
             TabloSecimi.Sec(dgwFirmaStoklari, seciliId);
@@ -299,7 +370,6 @@ namespace afad
                 : $"[Plaka] LIKE '%{aranan}%' OR [Firma] LIKE '%{aranan}%' OR [Marka / Model] LIKE '%{aranan}%' OR [Konum] LIKE '%{aranan}%'";
         }
 
-        // Eski sunucuda firma listesi yoktur; o zaman araç türü gösterilir
         private string FirmaAdi(Arac a) =>
             firmaAdlari.TryGetValue(a.CompanyId, out string? ad) ? ad : Etiketler.AracTuru(a.Type);
 
@@ -309,25 +379,35 @@ namespace afad
             return id == null ? null : araclar.FirstOrDefault(a => a.Id == id);
         }
 
+        private static bool SevkeUygunMu(Arac arac) =>
+            arac.Status is not ("MAINTENANCE" or "IN_USE" or "EN_ROUTE");
+
         private void DgwFirmaStoklari_SelectionChanged(object? sender, EventArgs e)
         {
             Arac? arac = SeciliArac();
+            bool uygun = arac != null && SevkeUygunMu(arac);
             if (arac != null)
             {
                 lblSeciliArac.Text = Etiketler.AracAdi(arac);
-                lblSeciliAracDetay.Text = $"{FirmaAdi(arac)} · {Sehirler.Adi(arac.Lat, arac.Lon)} · {Etiketler.AracDurumu(arac.Status)}";
+                string durumAd = Etiketler.AracDurumu(arac.Status);
+                lblSeciliAracDetay.Text = uygun
+                    ? $"{FirmaAdi(arac)} · {Sehirler.Adi(arac.Lat, arac.Lon)}"
+                    : $"Sevke uygun değil ({durumAd}) · {Sehirler.Adi(arac.Lat, arac.Lon)}";
+                var (zemin, yazi, kenar, nokta) = Etiketler.DurumRozetStili(durumAd);
+                rozetSeciliDurum.StilAyarla(durumAd, zemin, yazi, kenar, nokta);
+                rozetSeciliDurum.Visible = true;
             }
             else
             {
                 lblSeciliArac.Text = "Listeden araç seçiniz";
-                lblSeciliAracDetay.Text = "";
+                lblSeciliAracDetay.Text = "Sevk için sağdaki tablodan satır seçin";
+                rozetSeciliDurum.Visible = false;
             }
 
-            Tema.ButonDurumu(btnSevkEmri, arac != null);
+            Tema.ButonDurumu(btnSevkEmri, uygun);
             Tema.ButonDurumu(btnHaritadaGor, arac?.Lat != null && arac.Lon != null);
         }
 
-        // Seçili aracı ve formdaki sevk konumunu birlikte gösterir (aradaki kuş uçuşu mesafeyle)
         private void SeciliAraciHaritadaGoster()
         {
             if (SeciliArac() is not Arac arac) return;
@@ -337,13 +417,17 @@ namespace afad
                 HaritaNoktasi.AracNoktasi(arac), HaritaNoktasi.SevkNoktasi(enlem, boylam));
         }
 
-        // Talebi oluşturur, seçilen araçla eşleştirir ve rezervasyonu açar
         private async void button1_Click(object? sender, EventArgs e)
         {
             Arac? arac = SeciliArac();
             if (arac == null)
             {
                 Tema.Uyari("Lütfen listeden rezerve edilecek aracı seçiniz.");
+                return;
+            }
+            if (!SevkeUygunMu(arac))
+            {
+                Tema.Uyari($"{arac.Plate} plakalı araç şu an “{Etiketler.AracDurumu(arac.Status)}” durumunda olduğu için sevk edilemez.");
                 return;
             }
             if (Bitis <= Baslangic)
@@ -372,8 +456,6 @@ namespace afad
                 });
 
                 await ApiIstemcisi.TalebiEslestir(talep.Id, arac.Id);
-                // Aynı anahtarla tek bir kez yeniden denenir: ilk istek sunucuya ulaşıp yanıtı zaman aşımına
-                // uğradıysa sunucu yeni rezervasyon açmaz, ilk rezervasyonu döndürür
                 string tekrarAnahtari = Guid.NewGuid().ToString();
                 try
                 {
